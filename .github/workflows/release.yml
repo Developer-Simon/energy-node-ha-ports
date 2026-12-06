@@ -22,7 +22,7 @@ jobs:
         run: |
           set -euo pipefail
           requirement="$(python -c 'from pathlib import Path; from ha_ports_builder.config import load_layer; print(load_layer(Path("layer.json")).requirement)')"
-          python -m pip install "$requirement"
+          python -m pip install setuptools wheel "$requirement"
       - name: Build the port wheels
         run: python -m ha_ports_builder build --all --out dist --cache .cache
       - name: Install the port wheels
