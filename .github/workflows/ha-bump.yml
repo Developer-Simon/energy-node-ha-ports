@@ -1,0 +1,79 @@
+name: Home Assistant bump
+
+on:
+  schedule:
+    - cron: "17 5 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  bump:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Look for a newer stable Home Assistant release
+        id: bump
+        run: |
+          set -euo pipefail
+          python -m ha_ports_builder.bump --diff-out "$RUNNER_TEMP/ha-diff.txt" > "$RUNNER_TEMP/version.txt"
+          version="$(tr -d '[:space:]' < "$RUNNER_TEMP/version.txt")"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if [ -z "$version" ]; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "No newer stable Home Assistant release."
+          elif git ls-remote --exit-code origin "bot/ha-$version" >/dev/null 2>&1; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "Branch bot/ha-$version already exists."
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+            echo "New Home Assistant release $version."
+          fi
+      - name: Install the compatibility layer
+        if: steps.bump.outputs.skip == 'false'
+        run: |
+          set -euo pipefail
+          requirement="$(python -c 'from pathlib import Path; from ha_ports_builder.config import load_layer; print(load_layer(Path("layer.json")).requirement)')"
+          python -m pip install "$requirement"
+      - name: Build the port wheels
+        if: steps.bump.outputs.skip == 'false'
+        run: python -m ha_ports_builder build --all --out dist --cache .cache
+      - name: Install the port wheels
+        if: steps.bump.outputs.skip == 'false'
+        run: python -m pip install dist/*.whl
+      - name: Static smoke test
+        if: steps.bump.outputs.skip == 'false'
+        run: |
+          set -euo pipefail
+          for domain in $(ls ports); do
+            python -m ha_ports_builder.smoke "$domain" --static-only
+          done
+      - name: Commit, push and open the pull request
+        if: steps.bump.outputs.skip == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.bump.outputs.version }}
+        run: |
+          set -euo pipefail
+          branch="bot/ha-$VERSION"
+          title="chore: bump Home Assistant to $VERSION"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$branch"
+          git add ha.json
+          git commit -m "$title"
+          git push origin "$branch"
+          body="$RUNNER_TEMP/pr-body.md"
+          {
+            echo "Pins Home Assistant $VERSION in ha.json. Component changes against the previous pin:"
+            echo
+            echo '```diff'
+            cat "$RUNNER_TEMP/ha-diff.txt"
+            echo '```'
+          } > "$body"
+          gh pr create --base main --head "$branch" --title "$title" --body-file "$body"

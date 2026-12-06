@@ -1,0 +1,64 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install test dependencies
+        run: python -m pip install pytest
+      - name: Run the builder tests
+        run: python -m pytest -q
+
+  ports:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install the compatibility layer
+        run: |
+          set -euo pipefail
+          requirement="$(python -c 'from pathlib import Path; from ha_ports_builder.config import load_layer; print(load_layer(Path("layer.json")).requirement)')"
+          python -m pip install "$requirement"
+      - name: Build the port wheels
+        run: python -m ha_ports_builder build --all --out dist --cache .cache
+      - name: Install the port wheels
+        run: python -m pip install dist/*.whl
+      - name: Static smoke test
+        run: |
+          set -euo pipefail
+          for domain in $(ls ports); do
+            python -m ha_ports_builder.smoke "$domain" --static-only
+          done
+      - name: Live smoke test
+        continue-on-error: true
+        run: |
+          failed=0
+          for domain in $(ls ports); do
+            code=0
+            python -m ha_ports_builder.smoke "$domain" || code=$?
+            if [ "$code" -eq 3 ]; then
+              echo "::warning::live smoke test for $domain could not reach the network (exit 3)"
+            elif [ "$code" -ne 0 ]; then
+              echo "::error::live smoke test for $domain failed (exit $code)"
+              failed=1
+            fi
+          done
+          exit "$failed"
+      - name: Upload wheels and catalog
+        uses: actions/upload-artifact@v4
+        with:
+          name: ports
+          path: dist/
