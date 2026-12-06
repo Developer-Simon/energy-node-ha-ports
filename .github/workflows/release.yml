@@ -71,4 +71,4 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" dist/*.whl dist/catalog.json dist/catalog.json.sig --notes-file "$NOTES"
+          gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" dist/*.whl dist/catalog.json dist/catalog.json.sig --notes-file "$NOTES"

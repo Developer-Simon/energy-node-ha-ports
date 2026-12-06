@@ -33,7 +33,7 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
           if [ -z "$version" ]; then
             echo "skip=true" >> "$GITHUB_OUTPUT"
-            echo "No newer stable Home Assistant release."
+            echo "No new pin needed: no newer stable Home Assistant release, or the ported components are unchanged (see the log above)."
           elif ! prs="$(gh pr list --head "bot/ha-$version" --state all --json number --jq length)"; then
             echo "::error::Could not list pull requests for bot/ha-$version."
             exit 1
