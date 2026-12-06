@@ -1,10 +1,14 @@
 import hashlib
 import json
 import shutil
+import subprocess
 import zipfile
 from pathlib import Path
 
+import pytest
+
 from ha_ports_builder.__main__ import main
+from ha_ports_builder.catalog import write_catalog
 
 REPO = Path(__file__).resolve().parent.parent
 HA_VERSION = "2026.12.0"
@@ -42,6 +46,19 @@ def make_root(root: Path, wheel_bytes: bytes) -> None:
         ),
         encoding="utf-8",
     )
+    (port_dir / "devices.schema.json").write_text(
+        json.dumps({"type": "array", "items": {"type": "object"}}), encoding="utf-8"
+    )
+    (port_dir / "service.json").write_text(
+        json.dumps(
+            {
+                "title": {"de": "Demo", "en": "Demo"},
+                "description": {"de": "Demo.", "en": "Demo."},
+                "poll_floor_s": 60,
+            }
+        ),
+        encoding="utf-8",
+    )
 
 
 def make_wheel(path: Path, init_text: str) -> bytes:
@@ -54,7 +71,12 @@ def make_wheel(path: Path, init_text: str) -> bytes:
     return path.read_bytes()
 
 
-def test_cli_reports_rewrite_problems(tmp_path, capsys):
+@pytest.fixture
+def no_network(monkeypatch):
+    monkeypatch.setattr("ha_ports_builder.__main__.resolve", lambda reqs, arch: [])
+
+
+def test_cli_reports_rewrite_problems(tmp_path, capsys, no_network):
     cache = tmp_path / "cache"
     cache.mkdir()
     wheel_bytes = make_wheel(
@@ -80,7 +102,7 @@ def test_cli_reports_rewrite_problems(tmp_path, capsys):
     assert not (out / "catalog.json").exists()
 
 
-def test_cli_unknown_domain_exits_2(tmp_path, capsys):
+def test_cli_unknown_domain_exits_2(tmp_path, capsys, no_network):
     cache = tmp_path / "cache"
     cache.mkdir()
     wheel_bytes = make_wheel(cache / WHEEL_NAME, "x = 1\n")
@@ -93,3 +115,39 @@ def test_cli_unknown_domain_exits_2(tmp_path, capsys):
 
     assert code == 2
     assert "missing" in capsys.readouterr().err
+
+
+def _keypair(tmp_path: Path, name: str) -> tuple[Path, Path]:
+    key = tmp_path / f"{name}.pem"
+    pub = tmp_path / f"{name}.pub.pem"
+    subprocess.run(
+        ["openssl", "genpkey", "-algorithm", "ed25519", "-out", str(key)],
+        check=True,
+        capture_output=True,
+    )
+    subprocess.run(
+        ["openssl", "pkey", "-in", str(key), "-pubout", "-out", str(pub)],
+        check=True,
+        capture_output=True,
+    )
+    return key, pub
+
+
+def test_cli_sign_checks_against_repo_key(tmp_path, monkeypatch, capsys):
+    signer_key, signer_pub = _keypair(tmp_path, "signer")
+    _, other_pub = _keypair(tmp_path, "other")
+    catalog = tmp_path / "catalog.json"
+    write_catalog({"format": 2, "ports": []}, catalog)
+
+    monkeypatch.setattr("ha_ports_builder.__main__.PUBLIC_KEY", other_pub)
+    code = main(["sign", str(catalog), "--key", str(signer_key)])
+
+    assert code == 1
+    assert "does not verify" in capsys.readouterr().err
+    assert (tmp_path / "catalog.json.sig").is_file()
+
+    monkeypatch.setattr("ha_ports_builder.__main__.PUBLIC_KEY", signer_pub)
+    code = main(["sign", str(catalog), "--key", str(signer_key)])
+
+    assert code == 0
+    assert "verified" in capsys.readouterr().out

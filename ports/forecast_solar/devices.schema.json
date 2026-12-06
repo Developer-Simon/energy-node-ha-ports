@@ -1,0 +1,136 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Forecast.Solar devices",
+  "description": "One Forecast.Solar system per record, with its location, forecast options and planes.",
+  "type": "array",
+  "items": {
+    "title": "Forecast.Solar system",
+    "description": "Location, forecast options and the planes of one solar system.",
+    "type": "object",
+    "required": ["id", "name", "data", "options", "subentries"],
+    "additionalProperties": false,
+    "properties": {
+      "id": {
+        "type": "string",
+        "minLength": 1,
+        "title": "Identifier",
+        "description": "Unique identifier for the solar system in Home Assistant device IDs."
+      },
+      "name": {
+        "type": "string",
+        "minLength": 1,
+        "title": "Display name",
+        "description": "Display name for the solar system in Home Assistant."
+      },
+      "data": {
+        "type": "object",
+        "title": "Location",
+        "description": "Where the solar system stands.",
+        "required": ["latitude", "longitude"],
+        "additionalProperties": false,
+        "properties": {
+          "latitude": {
+            "type": "number",
+            "minimum": -90,
+            "maximum": 90,
+            "title": "Latitude",
+            "description": "Latitude of the solar system in degrees."
+          },
+          "longitude": {
+            "type": "number",
+            "minimum": -180,
+            "maximum": 180,
+            "title": "Longitude",
+            "description": "Longitude of the solar system in degrees."
+          }
+        }
+      },
+      "options": {
+        "type": "object",
+        "title": "Forecast options",
+        "description": "Optional API key, damping factors and inverter size.",
+        "additionalProperties": false,
+        "properties": {
+          "api_key": {
+            "type": "string",
+            "title": "API key",
+            "description": "Forecast.Solar API key, if you have one."
+          },
+          "damping_morning": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1,
+            "title": "Damping morning",
+            "description": "Damping factor for the morning hours, from 0 to 1."
+          },
+          "damping_evening": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1,
+            "title": "Damping evening",
+            "description": "Damping factor for the evening hours, from 0 to 1."
+          },
+          "inverter_size": {
+            "type": "integer",
+            "minimum": 1,
+            "title": "Inverter size",
+            "description": "Maximum AC output of the inverter in watts."
+          }
+        }
+      },
+      "subentries": {
+        "type": "array",
+        "minItems": 1,
+        "title": "Planes",
+        "description": "The module planes of the solar system.",
+        "items": {
+          "type": "object",
+          "title": "Plane",
+          "description": "One plane of modules with its tilt, orientation and power.",
+          "required": ["type", "title", "data"],
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "plane",
+              "title": "Type",
+              "description": "Always plane."
+            },
+            "title": {
+              "type": "string",
+              "minLength": 1,
+              "title": "Plane name",
+              "description": "Name of the plane, for example South."
+            },
+            "data": {
+              "type": "object",
+              "required": ["declination", "azimuth", "modules_power"],
+              "additionalProperties": false,
+              "properties": {
+                "declination": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 90,
+                  "title": "Declination",
+                  "description": "Tilt of the modules in degrees, 0 is flat and 90 is vertical."
+                },
+                "azimuth": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 360,
+                  "title": "Azimuth",
+                  "description": "Orientation of the modules in degrees, 180 is south."
+                },
+                "modules_power": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "title": "Module power",
+                  "description": "Total peak power of the modules in watts."
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

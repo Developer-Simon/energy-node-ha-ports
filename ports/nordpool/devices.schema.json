@@ -1,0 +1,51 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Nord Pool devices",
+  "description": "One Nord Pool price feed per record, with its bidding zones and currency.",
+  "type": "array",
+  "items": {
+    "title": "Nord Pool price feed",
+    "description": "Bidding zones and currency of one Nord Pool price feed.",
+    "type": "object",
+    "required": ["id", "name", "data"],
+    "additionalProperties": false,
+    "properties": {
+      "id": {
+        "type": "string",
+        "minLength": 1,
+        "title": "Identifier",
+        "description": "Unique identifier for the price feed in Home Assistant device IDs."
+      },
+      "name": {
+        "type": "string",
+        "minLength": 1,
+        "title": "Display name",
+        "description": "Display name for the price feed in Home Assistant."
+      },
+      "data": {
+        "type": "object",
+        "required": ["areas", "currency"],
+        "additionalProperties": false,
+        "properties": {
+          "areas": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "title": "Bidding zones",
+            "description": "Nord Pool bidding zones whose prices are read.",
+            "items": {
+              "type": "string",
+              "enum": ["EE", "LT", "LV", "AT", "BE", "FR", "GER", "NL", "PL", "DK1", "DK2", "FI", "NO1", "NO2", "NO3", "NO4", "NO5", "SE1", "SE2", "SE3", "SE4", "BG", "TEL", "SYS"]
+            }
+          },
+          "currency": {
+            "type": "string",
+            "enum": ["BGN", "DKK", "EUR", "NOK", "PLN", "RON", "SEK"],
+            "title": "Currency",
+            "description": "Currency the prices are shown in."
+          }
+        }
+      }
+    }
+  }
+}

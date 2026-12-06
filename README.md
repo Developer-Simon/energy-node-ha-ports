@@ -23,6 +23,23 @@ The wheels and `catalog.json` end up in `dist/`.
 
 The smoke test needs the compatibility layer pinned in `layer.json`. Install it with `.venv/bin/pip install "$(.venv/bin/python -c 'from ha_ports_builder.config import load_layer; print(load_layer("layer.json").requirement)')"`, then install the wheels from `dist/` and run `.venv/bin/python -m ha_ports_builder.smoke <domain>`.
 
+## Catalog
+
+Every release carries `catalog.json` and `catalog.json.sig`. The catalog lists everything an installer or node needs for each port:
+
+- the port wheel with its URL and SHA-256, pointing at the release tag, never at `latest`
+- the dependency wheels per architecture (`arm64` and `amd64`) with URL and SHA-256
+- the energy-node service manifest and the form schema of the device records
+- an architecture is left out of a port when one of its dependencies has no finished wheel for it
+
+The signature is a raw ed25519 signature of the exact bytes of `catalog.json`. The public key is `keys/ports_signing_key.pub.pem`. To check a download:
+
+```
+openssl pkeyutl -verify -pubin -inkey keys/ports_signing_key.pub.pem -rawin -in catalog.json -sigfile catalog.json.sig
+```
+
+The release job signs with the secret `PORTS_SIGNING_KEY` and verifies the result against the key in the repository before it publishes.
+
 ## Staying current
 
 A scheduled workflow checks PyPI every day. When a new stable Home Assistant release appears, it opens a pull request that bumps `ha.json` and shows what changed in the ported components.

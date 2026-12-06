@@ -1,0 +1,11 @@
+{
+  "title": {
+    "de": "Strompreise (Nord Pool)",
+    "en": "Electricity prices (Nord Pool)"
+  },
+  "description": {
+    "de": "Liest die Börsenstrompreise der gewählten Gebotszonen von Nord Pool, in der gewählten Währung.",
+    "en": "Reads the day-ahead electricity prices of the selected bidding zones from Nord Pool, in the selected currency."
+  },
+  "poll_floor_s": 900
+}
