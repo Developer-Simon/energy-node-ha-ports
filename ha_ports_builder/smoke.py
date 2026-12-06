@@ -27,9 +27,9 @@ NETWORK_ERRORS = (aiohttp.ClientConnectionError, TimeoutError, socket.gaierror, 
 
 
 def _is_network(item: BaseException) -> bool:
-    """DNS, connection, timeout and HTTP 5xx count as network. HTTP 4xx and other OSErrors do not."""
+    """DNS, connection, timeout and HTTP 5xx and 429 count as network. Other HTTP 4xx and other OSErrors do not."""
     if isinstance(item, aiohttp.ClientResponseError):
-        return item.status >= 500
+        return item.status >= 500 or item.status == 429
     return isinstance(item, NETWORK_ERRORS)
 NOT_READY_ERRORS = (ConfigEntryNotReady, UpdateFailed)
 

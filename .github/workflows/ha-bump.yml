@@ -10,6 +10,10 @@ permissions:
   pull-requests: write
   actions: write
 
+concurrency:
+  group: ha-bump
+  cancel-in-progress: false
+
 jobs:
   bump:
     runs-on: ubuntu-latest
@@ -30,7 +34,10 @@ jobs:
           if [ -z "$version" ]; then
             echo "skip=true" >> "$GITHUB_OUTPUT"
             echo "No newer stable Home Assistant release."
-          elif [ "$(gh pr list --head "bot/ha-$version" --state all --json number --jq length)" != "0" ]; then
+          elif ! prs="$(gh pr list --head "bot/ha-$version" --state all --json number --jq length)"; then
+            echo "::error::Could not list pull requests for bot/ha-$version."
+            exit 1
+          elif [ "$prs" != "0" ]; then
             echo "skip=true" >> "$GITHUB_OUTPUT"
             echo "A pull request for bot/ha-$version already exists."
           else
@@ -57,7 +64,7 @@ jobs:
         run: |
           set -o pipefail
           {
-            python -m pip install dist/*.whl
+            python -m pip install dist/*.whl || exit 1
             failed=0
             for domain in $(ls ports); do
               python -m ha_ports_builder.smoke "$domain" --static-only || { failed=1; continue; }
