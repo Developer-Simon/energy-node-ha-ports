@@ -1,0 +1,69 @@
+import zipfile
+from pathlib import Path
+
+import pytest
+
+from ha_ports_builder.config import HaPin, LayerPin, Port
+from ha_ports_builder.wheel import build_port_wheel, port_version
+
+HA = HaPin(version="1.0.0", sha256="0" * 64)
+LAYER = LayerPin(
+    repo="https://github.com/Developer-Simon/energy-node",
+    ref="8da817bc7c8a25bb7f199b0e6ab5c86021acd60b",
+    layer_min="0.6.0",
+)
+PORT = Port(
+    domain="demo",
+    revision=2,
+    requires_python=">=3.12",
+    extra_requirements=("extra==2",),
+    smoke_record={"ok": True},
+)
+
+
+@pytest.fixture(scope="module")
+def built(tmp_path_factory):
+    root = tmp_path_factory.mktemp("wheel")
+    rewritten = root / "rewritten"
+    (rewritten / "translations").mkdir(parents=True)
+    (rewritten / "__init__.py").write_text(
+        "# Derived header\nx = 1\n", encoding="utf-8"
+    )
+    (rewritten / "translations" / "de.json").write_text("{}\n", encoding="utf-8")
+    out = root / "out"
+    wheel = build_port_wheel(
+        rewritten, PORT, HA, LAYER, ["lib==1.0"], out
+    )
+    return wheel
+
+
+def read_member(wheel: Path, suffix: str) -> str:
+    with zipfile.ZipFile(wheel) as zf:
+        name = next(n for n in zf.namelist() if n.endswith(suffix))
+        return zf.read(name).decode("utf-8")
+
+
+def test_wheel_name_and_version(built):
+    assert port_version(HA, PORT) == "1.0.0.post2"
+    assert built.name == "energy_node_ha_demo-1.0.0.post2-py3-none-any.whl"
+
+
+def test_wheel_metadata(built):
+    metadata = read_member(built, "METADATA")
+    assert "Requires-Dist: lib==1.0" in metadata
+    assert "Requires-Dist: extra==2" in metadata
+    assert "Requires-Dist: energy-node-common[ha]>=0.6.0" in metadata
+    assert "Requires-Python: >=3.12" in metadata
+
+
+def test_wheel_contents(built):
+    with zipfile.ZipFile(built) as zf:
+        names = set(zf.namelist())
+    for expected in [
+        "energy_node_ha_demo/__init__.py",
+        "energy_node_ha_demo/translations/de.json",
+        "energy_node_ha_demo/NOTICE",
+        "energy_node_ha_demo/LICENSE",
+        "energy_node_ha_demo/port.json",
+    ]:
+        assert expected in names
