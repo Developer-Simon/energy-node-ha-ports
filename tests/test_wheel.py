@@ -94,3 +94,23 @@ def test_energy_node_manifest_in_wheel(built):
     manifest = json.loads(read_member(built, "energy_node_manifest.json"))
     assert manifest["service_id"] == "ha_demo"
     assert manifest["poll_floor_s"] == 60
+
+
+def test_legal_files_fall_back_to_package_data(tmp_path, monkeypatch):
+    import ha_ports_builder.wheel as wheel_module
+
+    empty_root = tmp_path / "no-legal-files"
+    empty_root.mkdir()
+    monkeypatch.setattr(wheel_module, "REPO_ROOT", empty_root)
+    rewritten = tmp_path / "rewritten"
+    rewritten.mkdir()
+    (rewritten / "__init__.py").write_text("x = 1\n", encoding="utf-8")
+
+    wheel = build_port_wheel(rewritten, PORT, HA, LAYER, [], tmp_path / "out")
+
+    with zipfile.ZipFile(wheel) as zf:
+        names = set(zf.namelist())
+        notice = zf.read("energy_node_ha_demo/NOTICE").decode("utf-8")
+    assert "energy_node_ha_demo/NOTICE" in names
+    assert "energy_node_ha_demo/LICENSE" in names
+    assert "energy-node-ha-ports" in notice

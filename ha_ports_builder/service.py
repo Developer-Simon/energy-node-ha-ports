@@ -5,9 +5,19 @@ from __future__ import annotations
 from ha_ports_builder.config import Port
 
 
-def energy_node_manifest(port: Port) -> dict:
-    """Return the energy-node manifest of a port, written next to the wheel contents."""
+def energy_node_manifest(port: Port, *, expert: bool = False) -> dict:
+    """Return the energy-node manifest of a port, written next to the wheel contents.
+
+    Expert ports are unsigned and carry ``ha_port.expert = true``.
+    """
     domain = port.domain
+    ha_port = {
+        "domain": domain,
+        "title": port.service.title,
+        "description": port.service.description,
+    }
+    if expert:
+        ha_port["expert"] = True
     return {
         "service_id": f"ha_{domain}",
         "unit": f"energy-node-ha@{domain}.service",
@@ -16,9 +26,5 @@ def energy_node_manifest(port: Port) -> dict:
         "required": [],
         "kind": "device",
         "poll_floor_s": port.service.poll_floor_s,
-        "ha_port": {
-            "domain": domain,
-            "title": port.service.title,
-            "description": port.service.description,
-        },
+        "ha_port": ha_port,
     }

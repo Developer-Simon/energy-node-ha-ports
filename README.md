@@ -42,6 +42,17 @@ openssl pkeyutl -verify -pubin -inkey keys/ports_signing_key.pub.pem -rawin -in 
 
 The release job signs with the secret `PORTS_SIGNING_KEY` and verifies the result against the key in the repository before it publishes.
 
+## Expert mode
+
+`python -m ha_ports_builder components [--json]` lists every domain of the pinned Home Assistant wheel and marks the curated ones. `python -m ha_ports_builder expert <domain> --arch arm64|amd64 --out DIR --report FILE` builds one integration as an unsigned port into DIR and always writes the JSON report to FILE. Expert ports are never signed or published in the catalog. Exit code 0 means `ok`, 1 `failed`, 2 `rejected`.
+
+Report reason codes:
+
+- `rejected`: `CURATED` (shipped by the release), `UNKNOWN_DOMAIN`, `HARDWARE_DISCOVERY` (bluetooth or usb keys), `UNSUPPORTED_TYPE` (integration type hardware or system), `DEPENDENCIES` (a dependency outside `http`, `network`, `zone`)
+- `failed`: `FETCH` (component could not be read), `CONFIG`, `REWRITE`, `MISSING_NAMES`, `NO_WHEEL <package>`, `DOWNLOAD`, `BUILD`, `PRETEST`, `INTERNAL` (unexpected error)
+
+The static smoke test needs the compatibility layer `energy_node_common` with its `paho-mqtt` dependency importable in the builder environment.
+
 ## Staying current
 
 A scheduled workflow checks PyPI every day. When a new stable Home Assistant release appears, it opens a pull request that bumps `ha.json` and shows what changed in the ported components. If the ported components are identical to the pinned release, it only checks, keeps the pin and opens no pull request, so there is no release either.

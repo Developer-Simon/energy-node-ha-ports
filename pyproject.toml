@@ -14,3 +14,6 @@ test = ["pytest", "jsonschema"]
 
 [tool.setuptools]
 packages = ["ha_ports_builder"]
+
+[tool.setuptools.package-data]
+ha_ports_builder = ["data/*.json", "data/NOTICE", "data/LICENSE"]
