@@ -1,0 +1,128 @@
+"""Load and validate the pinned configuration files of the ports repository."""
+
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+
+class ConfigError(Exception):
+    """A configuration file is missing a field or holds an invalid value."""
+
+
+@dataclass(frozen=True)
+class Rules:
+    import_from: str
+    import_to: str
+    future_annotations: bool
+    drop_files: tuple[str, ...]
+    stubs: dict[str, str]
+    header: str
+
+
+@dataclass(frozen=True)
+class HaPin:
+    version: str
+    sha256: str
+
+
+@dataclass(frozen=True)
+class LayerPin:
+    repo: str
+    ref: str
+    layer_min: str
+
+    @property
+    def requirement(self) -> str:
+        return (
+            f"energy-node-common[ha] @ git+{self.repo}@{self.ref}"
+            "#subdirectory=libs/energy_node_common"
+        )
+
+
+@dataclass(frozen=True)
+class Port:
+    domain: str
+    revision: int
+    requires_python: str
+    extra_requirements: tuple[str, ...]
+    smoke_record: dict
+
+
+def _load_json(path: Path) -> dict[str, Any]:
+    try:
+        data = json.loads(Path(path).read_text(encoding="utf-8"))
+    except OSError as exc:
+        raise ConfigError(f"{path}: cannot read file: {exc}") from exc
+    except json.JSONDecodeError as exc:
+        raise ConfigError(f"{path}: invalid JSON: {exc}") from exc
+    if not isinstance(data, dict):
+        raise ConfigError(f"{path}: top level must be a JSON object")
+    return data
+
+
+def _field(data: dict[str, Any], path: Path, name: str, kind: type) -> Any:
+    if name not in data:
+        raise ConfigError(f"{path}: missing field '{name}'")
+    value = data[name]
+    if kind is int and isinstance(value, bool):
+        raise ConfigError(f"{path}: field '{name}' must be {kind.__name__}")
+    if not isinstance(value, kind):
+        raise ConfigError(f"{path}: field '{name}' must be {kind.__name__}")
+    return value
+
+
+def _str_list(data: dict[str, Any], path: Path, name: str) -> tuple[str, ...]:
+    value = _field(data, path, name, list)
+    if not all(isinstance(item, str) for item in value):
+        raise ConfigError(f"{path}: field '{name}' must be a list of strings")
+    return tuple(value)
+
+
+def load_rules(path: Path) -> Rules:
+    path = Path(path)
+    data = _load_json(path)
+    stubs = _field(data, path, "stubs", dict)
+    if not all(isinstance(k, str) and isinstance(v, str) for k, v in stubs.items()):
+        raise ConfigError(f"{path}: field 'stubs' must map strings to strings")
+    return Rules(
+        import_from=_field(data, path, "import_from", str),
+        import_to=_field(data, path, "import_to", str),
+        future_annotations=_field(data, path, "future_annotations", bool),
+        drop_files=_str_list(data, path, "drop_files"),
+        stubs=dict(stubs),
+        header=_field(data, path, "header", str),
+    )
+
+
+def load_ha(path: Path) -> HaPin:
+    path = Path(path)
+    data = _load_json(path)
+    return HaPin(
+        version=_field(data, path, "version", str),
+        sha256=_field(data, path, "sha256", str),
+    )
+
+
+def load_layer(path: Path) -> LayerPin:
+    path = Path(path)
+    data = _load_json(path)
+    return LayerPin(
+        repo=_field(data, path, "repo", str),
+        ref=_field(data, path, "ref", str),
+        layer_min=_field(data, path, "layer_min", str),
+    )
+
+
+def load_port(path: Path) -> Port:
+    path = Path(path)
+    data = _load_json(path)
+    return Port(
+        domain=_field(data, path, "domain", str),
+        revision=_field(data, path, "revision", int),
+        requires_python=_field(data, path, "requires_python", str),
+        extra_requirements=_str_list(data, path, "extra_requirements"),
+        smoke_record=_field(data, path, "smoke_record", dict),
+    )
