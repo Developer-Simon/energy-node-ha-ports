@@ -23,7 +23,7 @@ python3 -m venv .venv
 
 The wheels and `catalog.json` end up in `dist/`.
 
-The smoke test needs the compatibility layer pinned in `layer.json`. Install it with `.venv/bin/pip install "$(.venv/bin/python -c 'from ha_ports_builder.config import load_layer; print(load_layer("layer.json").requirement)')"`, then install the wheels from `dist/` and run `.venv/bin/python -m ha_ports_builder.smoke <domain>`.
+The smoke test needs the compatibility layer pinned in `layer.json`. Install it with `.venv/bin/pip install "$(.venv/bin/python -c 'from ha_ports_builder.config import load_layer; print(load_layer("layer.json").requirement)')"`, then install the wheels from `dist/` and run `.venv/bin/python -m energy_node_common.ha.smoke <domain>`.
 
 ## Catalog
 
@@ -41,6 +41,19 @@ openssl pkeyutl -verify -pubin -inkey keys/ports_signing_key.pub.pem -rawin -in 
 ```
 
 The release job signs with the secret `PORTS_SIGNING_KEY` and verifies the result against the key in the repository before it publishes.
+
+## Expert mode
+
+`python -m ha_ports_builder components [--json]` lists every domain of the pinned Home Assistant wheel and marks the curated ones. `python -m ha_ports_builder expert <domain> --arch arm64|amd64 --out DIR --report FILE` builds one integration as an unsigned port into DIR and always writes the JSON report to FILE. Expert ports are never signed or published in the catalog. Exit code 0 means `ok`, 1 `failed`, 2 `rejected`.
+
+Report reason codes:
+
+- `rejected`: `CURATED` (shipped by the release), `UNKNOWN_DOMAIN`, `HARDWARE_DISCOVERY` (bluetooth or usb keys), `UNSUPPORTED_TYPE` (integration type hardware or system), `DEPENDENCIES` (a dependency outside `http`, `network`, `zone`), `NO_CODE` (the component has no Python files)
+- `failed`: `FETCH` (component could not be read), `CONFIG`, `REWRITE`, `MISSING_NAMES`, `NO_WHEEL <package>`, `DOWNLOAD`, `BUILD`, `PRETEST`, `INTERNAL` (unexpected error).
+
+Every `failed` and `rejected` report carries a prefilled `issue_url`, except `CURATED` and `UNKNOWN_DOMAIN`. The draft holds the reason and detail, never device data.
+
+The static smoke test needs the compatibility layer `energy_node_common` with its `paho-mqtt` dependency importable in the builder environment.
 
 ## Staying current
 

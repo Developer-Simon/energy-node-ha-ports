@@ -30,8 +30,8 @@ def test_real_config_files_load():
 
     layer = load_layer(ROOT / "layer.json")
     assert layer.repo == "https://github.com/Developer-Simon/energy-node"
-    assert layer.ref == "fb0eb1c4a52af813f7725938985f75f9a7aff813"
-    assert layer.layer_min == "0.6.1-pre.1"
+    assert layer.ref == "c083d3b7c71dfe88cf162324e439cf0f0a2daf67"
+    assert layer.layer_min == "0.6.1-pre.3"
 
 
 def test_layer_requirement_string():

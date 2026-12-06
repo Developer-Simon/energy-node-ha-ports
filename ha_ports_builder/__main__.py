@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 import tempfile
 from pathlib import Path
 
+from ha_ports_builder import expert
 from ha_ports_builder.catalog import CatalogEntry, make_catalog, write_catalog
 from ha_ports_builder.config import (
     ConfigError,
@@ -32,6 +34,7 @@ from ha_ports_builder.sign import sign_file, verify_file
 from ha_ports_builder.wheel import REPO_ROOT, WheelError, build_port_wheel, port_version
 
 PUBLIC_KEY = REPO_ROOT / "keys" / "ports_signing_key.pub.pem"
+DATA_DIR = Path(__file__).resolve().parent / "data"
 
 
 def _discover(root: Path) -> list[str]:
@@ -154,8 +157,17 @@ def _build(args: argparse.Namespace) -> int:
             print(message, file=sys.stderr)
         return 1
 
+    builder = None
+    if args.builder:
+        builder_wheel = Path(args.builder)
+        if not builder_wheel.is_file():
+            print(f"error: builder wheel {builder_wheel} does not exist", file=sys.stderr)
+            return 2
+        # ha_ports_builder-<version>-py3-none-any.whl
+        builder = {"wheel_path": builder_wheel, "version": builder_wheel.name.split("-")[1]}
+
     out.mkdir(parents=True, exist_ok=True)
-    catalog = make_catalog(entries, ha, layer, tag=args.tag, repo=args.repo)
+    catalog = make_catalog(entries, ha, layer, tag=args.tag, repo=args.repo, builder=builder)
     write_catalog(catalog, out / "catalog.json")
     print(f"wrote {out / 'catalog.json'}")
     return 0
@@ -174,9 +186,50 @@ def _sign(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_components(args: argparse.Namespace) -> int:
+    try:
+        rows = expert.components(Path(args.root))
+    except (ConfigError, FetchError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    if args.json:
+        print(json.dumps(rows, indent=2))
+        return 0
+    for row in rows:
+        print(f"{row['domain']}  curated" if row["curated"] else row["domain"])
+    return 0
+
+
+def _cmd_expert(args: argparse.Namespace) -> int:
+    report_path = Path(args.report)
+    try:
+        report = expert.run(
+            args.domain,
+            root=Path(args.root),
+            arch=args.arch,
+            out=Path(args.out),
+            cache=Path(args.cache) if args.cache else None,
+            pretest=not args.no_pretest,
+        )
+    except Exception as exc:  # the report is always written, even for unexpected errors
+        report = expert.with_issue(expert.make_report(
+            "failed", args.domain, reason="INTERNAL", detail=f"{type(exc).__name__}: {exc}"
+        ), args.domain, Path(args.root))
+    report_path.parent.mkdir(parents=True, exist_ok=True)
+    report_path.write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    reason = f" {report['reason']}" if report["reason"] else ""
+    print(f"{report['status']}: {args.domain}{reason}")
+    return expert.STATUS_EXIT[report["status"]]
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="ha_ports_builder")
-    parser.add_argument("--root", default=".", help="directory with ha.json, rules.json, layer.json and ports/")
+    parser.add_argument(
+        "--root",
+        default=None,
+        help="directory with ha.json, rules.json, layer.json and ports/ "
+        "(default: the current directory when it holds ha.json, else the built-in data directory)",
+    )
     commands = parser.add_subparsers(dest="command", required=True)
     build = commands.add_parser("build", help="build the port wheels and dist/catalog.json")
     build.add_argument("domains", nargs="*", metavar="domain")
@@ -189,12 +242,33 @@ def main(argv: list[str] | None = None) -> int:
         default="https://github.com/Developer-Simon/energy-node-ha-ports",
         help="repository the wheels are downloaded from",
     )
+    build.add_argument(
+        "--builder",
+        help="builder wheel built for the same release, listed as the catalog's builder field",
+    )
     sign = commands.add_parser("sign", help="sign a catalog and check it against the repo key")
     sign.add_argument("catalog")
     sign.add_argument("--key", required=True, help="PEM private key (ed25519)")
+    components = commands.add_parser("components", help="list the Home Assistant domains and curated ones")
+    components.add_argument("--json", action="store_true", help="print a JSON list")
+    expert_cmd = commands.add_parser(
+        "expert", help="build one integration as an unsigned expert-mode port"
+    )
+    expert_cmd.add_argument("domain")
+    expert_cmd.add_argument("--arch", required=True, choices=expert.ARCHES)
+    expert_cmd.add_argument("--out", required=True, help="directory the port is written to")
+    expert_cmd.add_argument("--report", required=True, help="JSON report file, always written")
+    expert_cmd.add_argument("--cache", help="cache directory for pip downloads")
+    expert_cmd.add_argument("--no-pretest", action="store_true", help="skip the static smoke test")
     args = parser.parse_args(argv)
+    if args.root is None:
+        args.root = "." if (Path(".") / "ha.json").is_file() else str(DATA_DIR)
     if args.command == "sign":
         return _sign(args)
+    if args.command == "components":
+        return _cmd_components(args)
+    if args.command == "expert":
+        return _cmd_expert(args)
     if args.all and args.domains:
         print("error: use either --all or domain names, not both", file=sys.stderr)
         return 2

@@ -10,7 +10,10 @@ requires-python = ">=3.12"
 dependencies = []
 
 [project.optional-dependencies]
-test = ["pytest", "jsonschema"]
+test = ["pytest", "jsonschema", "build", "setuptools", "wheel"]
 
 [tool.setuptools]
 packages = ["ha_ports_builder"]
+
+[tool.setuptools.package-data]
+ha_ports_builder = ["data/*.json", "data/NOTICE", "data/LICENSE"]

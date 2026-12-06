@@ -155,3 +155,17 @@ def test_unparsable_syntax_is_a_problem(tmp_path):
     assert len(report.problems) == 1
     assert report.problems[0].startswith("broken.py:")
     assert "syntax not supported" in report.problems[0]
+
+
+def test_manifest_only_component_creates_target(tmp_path):
+    """Regression: a component whose only file is manifest.json left no rewritten folder."""
+    src = tmp_path / "src"
+    src.mkdir()
+    (src / "manifest.json").write_text(json.dumps({"domain": "demo"}), encoding="utf-8")
+    dst = tmp_path / "rewritten"
+
+    report = apply_rules(src, dst, make_rules(), ha_version=HA_VERSION, domain="demo")
+
+    assert dst.is_dir()
+    assert report.files == []
+    assert report.problems == []

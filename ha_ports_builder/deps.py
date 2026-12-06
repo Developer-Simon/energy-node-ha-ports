@@ -9,6 +9,7 @@ from __future__ import annotations
 import dataclasses
 import json
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -26,12 +27,18 @@ BASE_PACKAGES = frozenset({"energy-node-common", "paho-mqtt"})
 _NO_MATCH = re.compile(r"No matching distribution found for ([^\s=<>!~\[;]+)")
 
 
+# Python version the node runs (Debian Trixie ships 3.13.5). A bare "3.13" makes pip
+# read 3.13.0 and skip every release that requires 3.13.1 or later.
+NODE_PYTHON_VERSION = "3.13.5"
+
+
 class MissingWheel(Exception):
     """No finished wheel exists for a requirement on the target platform."""
 
-    def __init__(self, package: str):
+    def __init__(self, package: str, output: str = ""):
         super().__init__(f"no wheel for {package}")
         self.package = package
+        self.output = output
 
 
 class MissingHash(Exception):
@@ -55,36 +62,75 @@ def _normalize(name: str) -> str:
     return re.sub(r"[-_.]+", "-", name).lower()
 
 
+def _target_flags(arch: str) -> list[str]:
+    """pip options that select finished CPython 3.13 wheels for ``arch``."""
+    flags = [
+        "--only-binary=:all:",
+        "--python-version", NODE_PYTHON_VERSION,
+        "--implementation", "cp",
+        "--abi", "cp313",
+    ]
+    for tag in ARCHES[arch]:
+        flags += ["--platform", tag]
+    return flags
+
+
+def _raise_for_pip(result, cmd_error: str) -> None:
+    if result.returncode == 0:
+        return
+    match = _NO_MATCH.search(result.stderr or "")
+    if match:
+        raise MissingWheel(match.group(1), output=result.stderr or "")
+    raise RuntimeError(f"{cmd_error} ({result.returncode}): {result.stderr}")
+
+
+def download_wheels(
+    requirements: list[str],
+    arch: str,
+    dest: Path,
+    runner=subprocess.run,
+    cache_dir: Path | None = None,
+) -> list[Path]:
+    """Download the wheels for ``requirements`` and ``arch`` into ``dest``.
+
+    Dependencies are included. Returns the paths of the downloaded wheels.
+    Raises MissingWheel when a requirement has no finished wheel.
+    """
+    dest = Path(dest)
+    dest.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory() as tmp:
+        cmd = [sys.executable, "-m", "pip", "download", "-d", tmp, *_target_flags(arch)]
+        if cache_dir is not None:
+            cmd += ["--cache-dir", str(cache_dir)]
+        cmd += list(requirements)
+        result = runner(cmd, capture_output=True, text=True, check=False)
+        _raise_for_pip(result, "pip download failed")
+        downloaded = []
+        for source in sorted(Path(tmp).glob("*.whl")):
+            target = dest / source.name
+            shutil.move(str(source), target)
+            downloaded.append(target)
+    return downloaded
+
+
 def resolve(
     requirements: list[str],
     arch: str,
     runner=subprocess.run,
 ) -> list[DepWheel]:
     """Return the wheels pip would install for ``arch``, sorted by name."""
-    platforms = ARCHES[arch]
     with tempfile.TemporaryDirectory() as tmp:
         report_path = Path(tmp) / "report.json"
         cmd = [
             sys.executable, "-m", "pip", "install",
             "--dry-run", "--ignore-installed",
             "--report", str(report_path),
-            "--only-binary=:all:",
-            "--python-version", "3.13",
-            "--implementation", "cp",
-            "--abi", "cp313",
+            *_target_flags(arch),
         ]
-        for tag in platforms:
-            cmd += ["--platform", tag]
         cmd += ["--target", str(Path(tmp) / "t"), *requirements]
 
         result = runner(cmd, capture_output=True, text=True, check=False)
-        if result.returncode != 0:
-            match = _NO_MATCH.search(result.stderr or "")
-            if match:
-                raise MissingWheel(match.group(1))
-            raise RuntimeError(
-                f"pip dry-run failed ({result.returncode}): {result.stderr}"
-            )
+        _raise_for_pip(result, "pip dry-run failed")
         report = json.loads(report_path.read_text(encoding="utf-8"))
 
     wheels: list[DepWheel] = []

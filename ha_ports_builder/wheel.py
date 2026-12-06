@@ -14,6 +14,7 @@ from ha_ports_builder.config import HaPin, LayerPin, Port
 from ha_ports_builder.service import energy_node_manifest
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
+DATA_DIR = Path(__file__).resolve().parent / "data"
 
 
 class WheelError(Exception):
@@ -22,6 +23,14 @@ class WheelError(Exception):
 
 def port_version(ha: HaPin, port: Port) -> str:
     return f"{ha.version}.post{port.revision}"
+
+
+def _legal_source(name: str) -> Path:
+    """NOTICE or LICENSE from the repository root, or the copy shipped in the package."""
+    for candidate in (REPO_ROOT / name, DATA_DIR / name):
+        if candidate.is_file():
+            return candidate
+    raise WheelError(f"{name} is neither in the repository root nor in the package data")
 
 
 def _dist_name(domain: str) -> str:
@@ -107,8 +116,8 @@ def build_port_wheel(
         build_dir = Path(tmp)
         package_dir = build_dir / import_name
         shutil.copytree(rewritten, package_dir)
-        shutil.copyfile(REPO_ROOT / "NOTICE", package_dir / "NOTICE")
-        shutil.copyfile(REPO_ROOT / "LICENSE", package_dir / "LICENSE")
+        shutil.copyfile(_legal_source("NOTICE"), package_dir / "NOTICE")
+        shutil.copyfile(_legal_source("LICENSE"), package_dir / "LICENSE")
         port_data = {
             key: value
             for key, value in dataclasses.asdict(port).items()

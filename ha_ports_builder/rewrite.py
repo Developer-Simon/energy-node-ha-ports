@@ -85,6 +85,8 @@ def apply_rules(
     """Copy src to dst applying drop, stub, import, future and header rules."""
     src = Path(src)
     dst = Path(dst)
+    # Create the target even when every file is dropped (manifest-only components).
+    dst.mkdir(parents=True, exist_ok=True)
     report = RewriteReport()
 
     for dirpath, dirnames, filenames in os.walk(src):

@@ -21,7 +21,7 @@ jobs:
         run: |
           set -euo pipefail
           requirement="$(python -c 'from pathlib import Path; from ha_ports_builder.config import load_layer; print(load_layer(Path("layer.json")).requirement)')"
-          python -m pip install pytest jsonschema setuptools wheel "$requirement"
+          python -m pip install pytest jsonschema build setuptools wheel "$requirement"
       - name: Run the builder tests
         run: python -m pytest -q
 
@@ -45,14 +45,14 @@ jobs:
         run: |
           set -euo pipefail
           for domain in $(ls ports); do
-            python -m ha_ports_builder.smoke "$domain" --static-only
+            python -m energy_node_common.ha.smoke "$domain" --static-only
           done
       - name: Live smoke test
         run: |
           failed=0
           for domain in $(ls ports); do
             code=0
-            python -m ha_ports_builder.smoke "$domain" || code=$?
+            python -m energy_node_common.ha.smoke "$domain" || code=$?
             if [ "$code" -eq 3 ]; then
               echo "::warning::live smoke test for $domain could not reach the network (exit 3)"
             elif [ "$code" -ne 0 ]; then
