@@ -322,10 +322,12 @@ def run(
                 cache_dir=(cache / "pip") if cache else None,
             )
         except MissingWheel as exc:
+            pip_output = exc.output[-ISSUE_ERROR_CHARS:]
             return make_report(
                 "failed", domain, reason=f"NO_WHEEL {exc.package}",
-                detail=f"no finished {arch} wheel for {exc.package}", warnings=warnings,
-                issue=_issue_url(domain, ha.version, host_version, [], f"no wheel for {exc.package}"),
+                detail=pip_output or f"no finished {arch} wheel for {exc.package}",
+                warnings=warnings,
+                issue=_issue_url(domain, ha.version, host_version, [], pip_output or f"no wheel for {exc.package}"),
             )
         except RuntimeError as exc:
             return make_report("failed", domain, reason="DOWNLOAD", detail=str(exc), warnings=warnings)

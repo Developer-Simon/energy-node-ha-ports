@@ -177,6 +177,7 @@ def test_expert_no_wheel_fails_with_package(tmp_path):
     assert report["status"] == "failed"
     assert report["reason"] == "NO_WHEEL pynina"
     assert report["issue_url"] == "https://issues.test/new"
+    assert "No matching distribution found for pynina" in report["detail"]
 
 
 def test_expert_ok_writes_port_json(tmp_path):

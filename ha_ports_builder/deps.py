@@ -27,12 +27,18 @@ BASE_PACKAGES = frozenset({"energy-node-common", "paho-mqtt"})
 _NO_MATCH = re.compile(r"No matching distribution found for ([^\s=<>!~\[;]+)")
 
 
+# Python version the node runs (Debian Trixie ships 3.13.5). A bare "3.13" makes pip
+# read 3.13.0 and skip every release that requires 3.13.1 or later.
+NODE_PYTHON_VERSION = "3.13.5"
+
+
 class MissingWheel(Exception):
     """No finished wheel exists for a requirement on the target platform."""
 
-    def __init__(self, package: str):
+    def __init__(self, package: str, output: str = ""):
         super().__init__(f"no wheel for {package}")
         self.package = package
+        self.output = output
 
 
 class MissingHash(Exception):
@@ -60,7 +66,7 @@ def _target_flags(arch: str) -> list[str]:
     """pip options that select finished CPython 3.13 wheels for ``arch``."""
     flags = [
         "--only-binary=:all:",
-        "--python-version", "3.13",
+        "--python-version", NODE_PYTHON_VERSION,
         "--implementation", "cp",
         "--abi", "cp313",
     ]
@@ -74,7 +80,7 @@ def _raise_for_pip(result, cmd_error: str) -> None:
         return
     match = _NO_MATCH.search(result.stderr or "")
     if match:
-        raise MissingWheel(match.group(1))
+        raise MissingWheel(match.group(1), output=result.stderr or "")
     raise RuntimeError(f"{cmd_error} ({result.returncode}): {result.stderr}")
 
 
