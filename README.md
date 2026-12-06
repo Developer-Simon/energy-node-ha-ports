@@ -1,6 +1,6 @@
-<p align="center"><img src="assets/logo.svg" alt="energy-node-ha-ports" width="96" height="96"></p>
-
 # energy-node-ha-ports
+
+<img src="assets/logo.svg" alt="energy-node-ha-ports logo" width="100" align="right">
 
 This repository turns selected Home Assistant integrations into services for [energy-node](https://github.com/Developer-Simon/energy-node). It holds no Home Assistant code itself. It pins a Home Assistant release, describes the changes a port needs as data and builds one installable wheel per port.
 
