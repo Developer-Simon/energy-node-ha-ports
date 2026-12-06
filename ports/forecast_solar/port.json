@@ -1,7 +1,7 @@
 {
   "domain": "forecast_solar",
   "revision": 1,
-  "requires_python": ">=3.12",
+  "requires_python": ">=3.13",
   "extra_requirements": [],
   "smoke_record": {"id": "smoke", "name": "Smoke", "data": {"latitude": 52.52, "longitude": 13.405}, "options": {}, "subentries": [{"type": "plane", "title": "South", "data": {"declination": 30, "azimuth": 180, "modules_power": 5000}}]}
 }

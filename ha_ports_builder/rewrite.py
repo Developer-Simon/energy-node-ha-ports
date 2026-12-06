@@ -5,6 +5,7 @@ from __future__ import annotations
 import ast
 import os
 import shutil
+import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -117,7 +118,13 @@ def apply_rules(
                 text = (base / filename).read_text(encoding="utf-8")
                 text = _rewrite_imports(rel, text, rules, report)
             if rules.future_annotations:
-                text = _insert_future(text)
+                try:
+                    text = _insert_future(text)
+                except SyntaxError as exc:
+                    report.problems.append(
+                        f"{rel}:{exc.lineno}: syntax not supported by Python "
+                        f"{sys.version_info.major}.{sys.version_info.minor}: {exc.msg}"
+                    )
             header = rules.header.format(
                 ha_version=ha_version, domain=domain, file=rel
             )

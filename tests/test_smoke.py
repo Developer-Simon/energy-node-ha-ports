@@ -118,3 +118,47 @@ def test_live_timeout_without_state_exit_1(pkg, capsys):
     )
     assert main(["fake", "--timeout", "0.5"]) == 1
     assert "timed out" in capsys.readouterr().err
+
+
+def test_live_file_not_found_is_port_error(pkg, capsys):
+    pkg(
+        """
+        async def async_setup_entry(hass, entry):
+            raise FileNotFoundError("translations/en.json")
+        """
+    )
+    assert main(["fake", "--timeout", "2"]) == 1
+
+
+def test_live_http_404_is_port_error(pkg, capsys):
+    pkg(
+        """
+        import types
+        import aiohttp
+        from energy_node_common.ha.exceptions import ConfigEntryNotReady
+
+        async def async_setup_entry(hass, entry):
+            try:
+                raise aiohttp.ClientResponseError(request_info=types.SimpleNamespace(real_url="https://example.invalid/api"), history=(), status=404)
+            except aiohttp.ClientError as exc:
+                raise ConfigEntryNotReady("x") from exc
+        """
+    )
+    assert main(["fake", "--timeout", "2"]) == 1
+
+
+def test_live_http_503_is_network(pkg, capsys):
+    pkg(
+        """
+        import types
+        import aiohttp
+        from energy_node_common.ha.exceptions import ConfigEntryNotReady
+
+        async def async_setup_entry(hass, entry):
+            try:
+                raise aiohttp.ClientResponseError(request_info=types.SimpleNamespace(real_url="https://example.invalid/api"), history=(), status=503)
+            except aiohttp.ClientError as exc:
+                raise ConfigEntryNotReady("x") from exc
+        """
+    )
+    assert main(["fake", "--timeout", "2"]) == 3

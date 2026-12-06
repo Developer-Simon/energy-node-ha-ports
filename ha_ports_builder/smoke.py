@@ -11,6 +11,7 @@ import importlib
 import importlib.resources
 import json
 import pkgutil
+import socket
 import sys
 
 import aiohttp
@@ -22,7 +23,14 @@ EXIT_OK = 0
 EXIT_PORT_ERROR = 1
 EXIT_NETWORK = 3
 
-NETWORK_ERRORS = (aiohttp.ClientError, TimeoutError, OSError)
+NETWORK_ERRORS = (aiohttp.ClientConnectionError, TimeoutError, socket.gaierror, ConnectionError)
+
+
+def _is_network(item: BaseException) -> bool:
+    """DNS, connection, timeout and HTTP 5xx count as network. HTTP 4xx and other OSErrors do not."""
+    if isinstance(item, aiohttp.ClientResponseError):
+        return item.status >= 500
+    return isinstance(item, NETWORK_ERRORS)
 NOT_READY_ERRORS = (ConfigEntryNotReady, UpdateFailed)
 
 
@@ -90,9 +98,9 @@ def _chain(exc: BaseException) -> list[BaseException]:
 
 def _classify(exc: BaseException) -> int:
     chain = _chain(exc)
-    if not any(isinstance(item, NETWORK_ERRORS) for item in chain):
+    if not any(_is_network(item) for item in chain):
         return EXIT_PORT_ERROR
-    if isinstance(exc, NETWORK_ERRORS):
+    if _is_network(exc):
         return EXIT_NETWORK
     if any(isinstance(item, NOT_READY_ERRORS) for item in chain):
         return EXIT_NETWORK
@@ -101,7 +109,7 @@ def _classify(exc: BaseException) -> int:
 
 def _report(exc: BaseException, code: int) -> None:
     if code == EXIT_NETWORK:
-        network = next(item for item in _chain(exc) if isinstance(item, NETWORK_ERRORS))
+        network = next(item for item in _chain(exc) if _is_network(item))
         print(f"network error: {network}", file=sys.stderr)
     else:
         print(f"error: {type(exc).__name__}: {exc}", file=sys.stderr)

@@ -19,6 +19,7 @@ from ha_ports_builder.config import ConfigError, load_ha
 from ha_ports_builder.fetch import (
     COMPONENTS_PREFIX,
     FetchError,
+    _urlopen,
     download_ha_wheel,
     wheel_url,
 )
@@ -46,7 +47,7 @@ def _read_releases(opener) -> dict:
     return data.get("releases", {})
 
 
-def bump(ha_json: Path, opener=urllib.request.urlopen) -> str | None:
+def bump(ha_json: Path, opener=_urlopen) -> str | None:
     """Pin the newest stable release in ha_json. Return it, or None when current."""
     ha_json = Path(ha_json)
     current = load_ha(ha_json)
@@ -125,7 +126,7 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         previous = load_ha(ha_json)
-        new_version = bump(ha_json, opener=urllib.request.urlopen)
+        new_version = bump(ha_json)
         if new_version is None:
             return 0
         print(new_version)

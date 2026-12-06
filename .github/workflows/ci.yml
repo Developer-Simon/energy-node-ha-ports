@@ -2,7 +2,9 @@ name: CI
 
 on:
   push:
+    branches: [main]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -46,7 +48,6 @@ jobs:
             python -m ha_ports_builder.smoke "$domain" --static-only
           done
       - name: Live smoke test
-        continue-on-error: true
         run: |
           failed=0
           for domain in $(ls ports); do

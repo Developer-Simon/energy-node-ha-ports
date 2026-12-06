@@ -18,6 +18,10 @@ class FetchError(Exception):
     """The Home Assistant wheel could not be fetched, verified or extracted."""
 
 
+def _urlopen(url: str):
+    return urllib.request.urlopen(url, timeout=60)
+
+
 def _wheel_name(version: str) -> str:
     return f"homeassistant-{version}-py3-none-any.whl"
 
@@ -26,7 +30,7 @@ def _sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def wheel_url(version: str, opener=urllib.request.urlopen) -> tuple[str, str]:
+def wheel_url(version: str, opener=_urlopen) -> tuple[str, str]:
     """Return the download URL and SHA-256 of the py3-none-any wheel from PyPI."""
     with opener(PYPI_JSON_URL.format(version=version)) as resp:
         data = json.loads(resp.read())
@@ -37,7 +41,7 @@ def wheel_url(version: str, opener=urllib.request.urlopen) -> tuple[str, str]:
 
 
 def download_ha_wheel(
-    pin: HaPin, cache_dir: Path, opener=urllib.request.urlopen
+    pin: HaPin, cache_dir: Path, opener=_urlopen
 ) -> Path:
     """Return the cached wheel for the pin, downloading it only when needed.
 

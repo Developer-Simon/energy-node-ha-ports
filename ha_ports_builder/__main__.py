@@ -62,7 +62,7 @@ def _build_port(
                 domain=port.domain,
             )
             if report.problems:
-                errors.extend(report.problems)
+                errors.extend(f"{port.domain}: {problem}" for problem in report.problems)
                 return None
             ha_requirements = read_requirements(component)
             wheel_path = build_port_wheel(

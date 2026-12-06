@@ -1,7 +1,7 @@
 {
   "domain": "nordpool",
   "revision": 1,
-  "requires_python": ">=3.12",
+  "requires_python": ">=3.13",
   "extra_requirements": ["aiozoneinfo"],
   "smoke_record": {"id": "smoke", "name": "Smoke", "data": {"areas": ["GER"], "currency": "EUR"}}
 }

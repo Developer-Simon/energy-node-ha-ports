@@ -143,3 +143,15 @@ def test_result_parses_on_this_python(tmp_path):
     for path in py_files:
         ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
     assert sorted(report.files) == report.files
+
+
+def test_unparsable_syntax_is_a_problem(tmp_path):
+    src = tmp_path / "src"
+    src.mkdir()
+    (src / "broken.py").write_text("x = (\n", encoding="utf-8")
+    report = apply_rules(
+        src, tmp_path / "dst", make_rules(), ha_version=HA_VERSION, domain="demo"
+    )
+    assert len(report.problems) == 1
+    assert report.problems[0].startswith("broken.py:")
+    assert "syntax not supported" in report.problems[0]

@@ -21,6 +21,8 @@ python3 -m venv .venv
 
 The wheels and `catalog.json` end up in `dist/`.
 
+The smoke test needs the compatibility layer pinned in `layer.json`. Install it with `.venv/bin/pip install "$(.venv/bin/python -c 'from ha_ports_builder.config import load_layer; print(load_layer("layer.json").requirement)')"`, then install the wheels from `dist/` and run `.venv/bin/python -m ha_ports_builder.smoke <domain>`.
+
 ## Staying current
 
 A scheduled workflow checks PyPI every day. When a new stable Home Assistant release appears, it opens a pull request that bumps `ha.json` and shows what changed in the ported components.
