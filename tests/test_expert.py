@@ -118,6 +118,20 @@ def test_expert_rejects_curated(tmp_path):
 
     assert report["status"] == "rejected"
     assert report["reason"] == "CURATED"
+    assert report["issue_url"] is None
+
+
+def test_expert_rejects_dependency_has_issue_url(tmp_path):
+    root = make_root(tmp_path / "root")
+    report = run_expert(
+        tmp_path,
+        root,
+        {"domain": "nina", "name": "Nina", "dependencies": ["mqtt"], "requirements": []},
+    )
+
+    assert report["status"] == "rejected"
+    assert report["reason"] == "DEPENDENCIES"
+    assert report["issue_url"] == "https://issues.test/new"
 
 
 def test_expert_rejects_bluetooth(tmp_path):
@@ -127,6 +141,19 @@ def test_expert_rejects_bluetooth(tmp_path):
     assert report["status"] == "rejected"
     assert report["reason"] == "HARDWARE_DISCOVERY"
     assert "bluetooth" in report["detail"]
+    assert report["issue_url"] == "https://issues.test/new"
+
+
+def test_expert_rejects_unsupported_type_has_issue_url(tmp_path):
+    root = make_root(tmp_path / "root")
+    report = run_expert(
+        tmp_path,
+        root,
+        {"domain": "nina", "name": "Nina", "integration_type": "hardware", "requirements": []},
+    )
+
+    assert report["reason"] == "UNSUPPORTED_TYPE"
+    assert report["issue_url"] == "https://issues.test/new"
 
 
 def test_expert_rejects_dependency_outside_allowlist(tmp_path):

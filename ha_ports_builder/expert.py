@@ -272,7 +272,14 @@ def run(
 
         rejection = _check_manifest(manifest)
         if rejection is not None:
-            return make_report("rejected", domain, reason=rejection[0], detail=rejection[1])
+            reason, detail = rejection
+            # The user may still want the integration, so offer a prefilled issue draft.
+            issue = _issue_url(
+                domain, ha.version, host_version, [], f"{reason}\n{detail}"
+            )
+            return make_report(
+                "rejected", domain, reason=reason, detail=detail, issue=issue,
+            )
         warnings = _warnings(manifest)
 
         rewritten = work / "rewritten"
