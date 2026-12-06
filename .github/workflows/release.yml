@@ -24,7 +24,7 @@ jobs:
           requirement="$(python -c 'from pathlib import Path; from ha_ports_builder.config import load_layer; print(load_layer(Path("layer.json")).requirement)')"
           python -m pip install setuptools wheel "$requirement"
       - name: Build the port wheels
-        run: python -m ha_ports_builder build --all --out dist --cache .cache
+        run: python -m ha_ports_builder build --all --out dist --cache .cache --tag "$GITHUB_REF_NAME"
       - name: Install the port wheels
         run: python -m pip install dist/*.whl
       - name: Static smoke test
@@ -53,8 +53,22 @@ jobs:
             fi
           } > "$notes"
           echo "NOTES=$notes" >> "$GITHUB_ENV"
+      - name: Sign the catalog
+        env:
+          PORTS_SIGNING_KEY: ${{ secrets.PORTS_SIGNING_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -z "${PORTS_SIGNING_KEY:-}" ]; then
+            echo "error: the secret PORTS_SIGNING_KEY is not set, refusing to release an unsigned catalog" >&2
+            exit 1
+          fi
+          umask 077
+          keyfile="$(mktemp)"
+          trap 'rm -f "$keyfile"' EXIT
+          printf '%s\n' "$PORTS_SIGNING_KEY" > "$keyfile"
+          python -m ha_ports_builder sign dist/catalog.json --key "$keyfile"
       - name: Create the GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" dist/*.whl dist/catalog.json --notes-file "$NOTES"
+          gh release create "$GITHUB_REF_NAME" dist/*.whl dist/catalog.json dist/catalog.json.sig --notes-file "$NOTES"
