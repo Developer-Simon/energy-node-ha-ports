@@ -21,7 +21,7 @@ jobs:
         run: |
           set -euo pipefail
           requirement="$(python -c 'from pathlib import Path; from ha_ports_builder.config import load_layer; print(load_layer(Path("layer.json")).requirement)')"
-          python -m pip install pytest jsonschema setuptools wheel "$requirement"
+          python -m pip install pytest jsonschema build setuptools wheel "$requirement"
       - name: Run the builder tests
         run: python -m pytest -q
 

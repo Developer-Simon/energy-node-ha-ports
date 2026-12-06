@@ -186,11 +186,15 @@ def test_builder_wheel_contains_data(tmp_path):
     )
 
     out = tmp_path / "dist"
-    subprocess.run(
-        [sys.executable, "-m", "build", "--wheel", "--outdir", str(out), str(src)],
-        check=True,
+    # The test job installs build, setuptools and wheel. --no-isolation keeps the build
+    # offline. A failure shows the build tool's own output, not just the exit status.
+    result = subprocess.run(
+        [sys.executable, "-m", "build", "--wheel", "--no-isolation",
+         "--outdir", str(out), str(src)],
         capture_output=True,
+        text=True,
     )
+    assert result.returncode == 0, f"python -m build failed:\n{result.stdout}\n{result.stderr}"
     (wheel,) = out.glob("ha_ports_builder-2026.12.0.post1-*.whl")
     with zipfile.ZipFile(wheel) as archive:
         names = set(archive.namelist())
