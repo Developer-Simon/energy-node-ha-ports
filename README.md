@@ -23,7 +23,7 @@ python3 -m venv .venv
 
 The wheels and `catalog.json` end up in `dist/`.
 
-The smoke test needs the compatibility layer pinned in `layer.json`. Install it with `.venv/bin/pip install "$(.venv/bin/python -c 'from ha_ports_builder.config import load_layer; print(load_layer("layer.json").requirement)')"`, then install the wheels from `dist/` and run `.venv/bin/python -m ha_ports_builder.smoke <domain>`.
+The smoke test needs the compatibility layer pinned in `layer.json`. Install it with `.venv/bin/pip install "$(.venv/bin/python -c 'from ha_ports_builder.config import load_layer; print(load_layer("layer.json").requirement)')"`, then install the wheels from `dist/` and run `.venv/bin/python -m energy_node_common.ha.smoke <domain>`.
 
 ## Catalog
 

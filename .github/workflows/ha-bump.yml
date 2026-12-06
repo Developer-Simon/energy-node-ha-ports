@@ -67,9 +67,9 @@ jobs:
             python -m pip install dist/*.whl || exit 1
             failed=0
             for domain in $(ls ports); do
-              python -m ha_ports_builder.smoke "$domain" --static-only || { failed=1; continue; }
+              python -m energy_node_common.ha.smoke "$domain" --static-only || { failed=1; continue; }
               code=0
-              python -m ha_ports_builder.smoke "$domain" || code=$?
+              python -m energy_node_common.ha.smoke "$domain" || code=$?
               if [ "$code" -eq 3 ]; then
                 echo "warning: live smoke test for $domain could not reach the network"
               elif [ "$code" -ne 0 ]; then

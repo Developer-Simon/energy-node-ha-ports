@@ -43,7 +43,7 @@ jobs:
         run: |
           set -euo pipefail
           for domain in $(ls ports); do
-            python -m ha_ports_builder.smoke "$domain" --static-only
+            python -m energy_node_common.ha.smoke "$domain" --static-only
           done
       - name: Write the release notes
         env:
