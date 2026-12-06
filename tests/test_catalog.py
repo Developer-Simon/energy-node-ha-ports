@@ -124,3 +124,76 @@ def test_write_catalog_is_deterministic(tmp_path):
     assert target.read_bytes() == first
     assert first.endswith(b"\n")
     assert json.loads(first.decode("utf-8")) == catalog
+
+
+def test_catalog_has_builder_field(tmp_path):
+    builder_wheel = tmp_path / "ha_ports_builder-2026.12.0.post1-py3-none-any.whl"
+    builder_wheel.write_bytes(b"builder wheel bytes")
+    arches = {"arm64": [_dep("lib", "aarch64")]}
+
+    catalog = make_catalog(
+        _entries(tmp_path, arches),
+        HA,
+        LAYER,
+        tag=TAG,
+        repo=REPO,
+        builder={"wheel_path": builder_wheel, "version": "2026.12.0.post1"},
+    )
+
+    assert catalog["format"] == 2
+    assert catalog["builder"] == {
+        "filename": "ha_ports_builder-2026.12.0.post1-py3-none-any.whl",
+        "url": (
+            f"{REPO}/releases/download/{TAG}/"
+            "ha_ports_builder-2026.12.0.post1-py3-none-any.whl"
+        ),
+        "sha256": hashlib.sha256(b"builder wheel bytes").hexdigest(),
+        "version": "2026.12.0.post1",
+    }
+
+
+def test_catalog_without_builder_has_no_builder_field(tmp_path):
+    catalog = make_catalog(_entries(tmp_path, {}), HA, LAYER, tag=TAG, repo=REPO)
+
+    assert "builder" not in catalog
+
+
+def test_builder_wheel_contains_data(tmp_path):
+    """Build the builder wheel the way the release job does and check its data files."""
+    import shutil
+    import subprocess
+    import sys
+    import zipfile
+
+    root = Path(__file__).resolve().parent.parent
+    src = tmp_path / "src"
+    src.mkdir()
+    shutil.copy(root / "pyproject.toml", src / "pyproject.toml")
+    shutil.copytree(root / "ha_ports_builder", src / "ha_ports_builder",
+                    ignore=shutil.ignore_patterns("__pycache__", "data"))
+    data = src / "ha_ports_builder" / "data"
+    data.mkdir()
+    for name in ("ha.json", "rules.json", "layer.json"):
+        shutil.copy(root / name, data / name)
+    domains = sorted(p.name for p in (root / "ports").iterdir() if p.is_dir())
+    (data / "curated.json").write_text(json.dumps(domains) + "\n", encoding="utf-8")
+    shutil.copy(root / "NOTICE", data / "NOTICE")
+    shutil.copy(root / "LICENSE", data / "LICENSE")
+    pyproject = (src / "pyproject.toml").read_text(encoding="utf-8")
+    (src / "pyproject.toml").write_text(
+        pyproject.replace('version = "0.0.0"', 'version = "2026.12.0.post1"'),
+        encoding="utf-8",
+    )
+
+    out = tmp_path / "dist"
+    subprocess.run(
+        [sys.executable, "-m", "build", "--wheel", "--outdir", str(out), str(src)],
+        check=True,
+        capture_output=True,
+    )
+    (wheel,) = out.glob("ha_ports_builder-2026.12.0.post1-*.whl")
+    with zipfile.ZipFile(wheel) as archive:
+        names = set(archive.namelist())
+
+    for name in ("ha.json", "rules.json", "layer.json", "curated.json", "NOTICE", "LICENSE"):
+        assert f"ha_ports_builder/data/{name}" in names

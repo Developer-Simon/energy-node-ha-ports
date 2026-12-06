@@ -32,6 +32,7 @@ def make_catalog(
     *,
     tag: str,
     repo: str,
+    builder: dict | None = None,
 ) -> dict:
     ports = []
     for entry in sorted(entries, key=lambda e: e.domain):
@@ -56,12 +57,26 @@ def make_catalog(
                 },
             }
         )
-    return {
+    catalog = {
         "format": 2,
         "tag": tag,
         "ha_version": ha.version,
         "layer": {"ref": layer.ref, "layer_min": layer.layer_min},
         "ports": ports,
+    }
+    if builder is not None:
+        catalog["builder"] = _builder_entry(builder, tag=tag, repo=repo)
+    return catalog
+
+
+def _builder_entry(builder: dict, *, tag: str, repo: str) -> dict:
+    """The builder wheel: builder = {"wheel_path": Path, "version": str}."""
+    wheel = Path(builder["wheel_path"])
+    return {
+        "filename": wheel.name,
+        "url": f"{repo}/releases/download/{tag}/{wheel.name}",
+        "sha256": hashlib.sha256(wheel.read_bytes()).hexdigest(),
+        "version": builder["version"],
     }
 
 

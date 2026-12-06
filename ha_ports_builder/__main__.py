@@ -157,8 +157,17 @@ def _build(args: argparse.Namespace) -> int:
             print(message, file=sys.stderr)
         return 1
 
+    builder = None
+    if args.builder:
+        builder_wheel = Path(args.builder)
+        if not builder_wheel.is_file():
+            print(f"error: builder wheel {builder_wheel} does not exist", file=sys.stderr)
+            return 2
+        # ha_ports_builder-<version>-py3-none-any.whl
+        builder = {"wheel_path": builder_wheel, "version": builder_wheel.name.split("-")[1]}
+
     out.mkdir(parents=True, exist_ok=True)
-    catalog = make_catalog(entries, ha, layer, tag=args.tag, repo=args.repo)
+    catalog = make_catalog(entries, ha, layer, tag=args.tag, repo=args.repo, builder=builder)
     write_catalog(catalog, out / "catalog.json")
     print(f"wrote {out / 'catalog.json'}")
     return 0
@@ -232,6 +241,10 @@ def main(argv: list[str] | None = None) -> int:
         "--repo",
         default="https://github.com/Developer-Simon/energy-node-ha-ports",
         help="repository the wheels are downloaded from",
+    )
+    build.add_argument(
+        "--builder",
+        help="builder wheel built for the same release, listed as the catalog's builder field",
     )
     sign = commands.add_parser("sign", help="sign a catalog and check it against the repo key")
     sign.add_argument("catalog")
