@@ -3,12 +3,11 @@
 from __future__ import annotations
 
 import argparse
-import json
 import sys
 import tempfile
 from pathlib import Path
 
-from ha_ports_builder.catalog import CatalogEntry, make_catalog
+from ha_ports_builder.catalog import CatalogEntry, make_catalog, write_catalog
 from ha_ports_builder.config import (
     ConfigError,
     HaPin,
@@ -26,8 +25,13 @@ from ha_ports_builder.fetch import (
     extract_component,
     read_requirements,
 )
+from ha_ports_builder.deps import ARCHES, DepWheel, MissingHash, MissingWheel, resolve
 from ha_ports_builder.rewrite import apply_rules
-from ha_ports_builder.wheel import WheelError, build_port_wheel, port_version
+from ha_ports_builder.service import energy_node_manifest
+from ha_ports_builder.sign import sign_file, verify_file
+from ha_ports_builder.wheel import REPO_ROOT, WheelError, build_port_wheel, port_version
+
+PUBLIC_KEY = REPO_ROOT / "keys" / "ports_signing_key.pub.pem"
 
 
 def _discover(root: Path) -> list[str]:
@@ -65,6 +69,22 @@ def _build_port(
                 errors.extend(f"{port.domain}: {problem}" for problem in report.problems)
                 return None
             ha_requirements = read_requirements(component)
+            arches: dict[str, list[DepWheel]] = {}
+            try:
+                for arch in ARCHES:
+                    try:
+                        arches[arch] = resolve(
+                            [*ha_requirements, *port.extra_requirements], arch
+                        )
+                    except MissingWheel as exc:
+                        print(
+                            f"warning: {port.domain} has no {arch} wheel for {exc.package}, "
+                            f"{arch} is left out",
+                            file=sys.stderr,
+                        )
+            except MissingHash as exc:
+                errors.append(f"{port.domain}: {exc}")
+                return None
             wheel_path = build_port_wheel(
                 work / "rewritten", port, ha, layer, ha_requirements, out
             )
@@ -83,6 +103,9 @@ def _build_port(
         wheel_path=wheel_path,
         requires_python=port.requires_python,
         requirements=requirements,
+        manifest=energy_node_manifest(port),
+        schema=port.schema,
+        arches=arches,
     )
 
 
@@ -132,11 +155,22 @@ def _build(args: argparse.Namespace) -> int:
         return 1
 
     out.mkdir(parents=True, exist_ok=True)
-    catalog = make_catalog(entries, ha, layer)
-    (out / "catalog.json").write_text(
-        json.dumps(catalog, indent=2) + "\n", encoding="utf-8"
-    )
+    catalog = make_catalog(entries, ha, layer, tag=args.tag, repo=args.repo)
+    write_catalog(catalog, out / "catalog.json")
     print(f"wrote {out / 'catalog.json'}")
+    return 0
+
+
+def _sign(args: argparse.Namespace) -> int:
+    catalog = Path(args.catalog)
+    sig = sign_file(catalog, Path(args.key))
+    if not verify_file(catalog, sig, PUBLIC_KEY):
+        print(
+            f"error: {sig.name} does not verify against {PUBLIC_KEY}",
+            file=sys.stderr,
+        )
+        return 1
+    print(f"signed {catalog} and verified it against the repo key")
     return 0
 
 
@@ -149,7 +183,18 @@ def main(argv: list[str] | None = None) -> int:
     build.add_argument("--all", action="store_true", help="build every port under ports/")
     build.add_argument("--out", default="dist")
     build.add_argument("--cache", default=".cache")
+    build.add_argument("--tag", default="dev", help="release tag the wheels are published under")
+    build.add_argument(
+        "--repo",
+        default="https://github.com/Developer-Simon/energy-node-ha-ports",
+        help="repository the wheels are downloaded from",
+    )
+    sign = commands.add_parser("sign", help="sign a catalog and check it against the repo key")
+    sign.add_argument("catalog")
+    sign.add_argument("--key", required=True, help="PEM private key (ed25519)")
     args = parser.parse_args(argv)
+    if args.command == "sign":
+        return _sign(args)
     if args.all and args.domains:
         print("error: use either --all or domain names, not both", file=sys.stderr)
         return 2
