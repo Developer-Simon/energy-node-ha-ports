@@ -1,0 +1,11 @@
+{
+  "title": {
+    "de": "PV-Prognose (Forecast.Solar)",
+    "en": "Solar forecast (Forecast.Solar)"
+  },
+  "description": {
+    "de": "Berechnet die erwartete Solarerzeugung für deine Anlage anhand von Standort, Neigung und Ausrichtung der Module.",
+    "en": "Estimates the expected solar production of your system from the location, tilt and orientation of the modules."
+  },
+  "poll_floor_s": 1800
+}

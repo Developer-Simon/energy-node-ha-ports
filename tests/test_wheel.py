@@ -1,9 +1,10 @@
+import json
 import zipfile
 from pathlib import Path
 
 import pytest
 
-from ha_ports_builder.config import HaPin, LayerPin, Port
+from ha_ports_builder.config import HaPin, LayerPin, Port, ServiceInfo
 from ha_ports_builder.wheel import build_port_wheel, port_version
 
 HA = HaPin(version="1.0.0", sha256="0" * 64)
@@ -18,6 +19,12 @@ PORT = Port(
     requires_python=">=3.12",
     extra_requirements=("extra==2",),
     smoke_record={"ok": True},
+    schema={"type": "array", "items": {"type": "object"}},
+    service=ServiceInfo(
+        title={"de": "Demo", "en": "Demo"},
+        description={"de": "Demo.", "en": "Demo."},
+        poll_floor_s=60,
+    ),
 )
 
 
@@ -65,5 +72,25 @@ def test_wheel_contents(built):
         "energy_node_ha_demo/NOTICE",
         "energy_node_ha_demo/LICENSE",
         "energy_node_ha_demo/port.json",
+        "energy_node_ha_demo/devices.schema.json",
+        "energy_node_ha_demo/service.json",
+        "energy_node_ha_demo/energy_node_manifest.json",
     ]:
         assert expected in names
+
+
+def test_port_json_keeps_only_the_port_fields(built):
+    port_json = json.loads(read_member(built, "port.json"))
+    assert set(port_json) == {
+        "domain",
+        "revision",
+        "requires_python",
+        "extra_requirements",
+        "smoke_record",
+    }
+
+
+def test_energy_node_manifest_in_wheel(built):
+    manifest = json.loads(read_member(built, "energy_node_manifest.json"))
+    assert manifest["service_id"] == "ha_demo"
+    assert manifest["poll_floor_s"] == 60

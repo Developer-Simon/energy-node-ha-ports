@@ -11,6 +11,7 @@ import tempfile
 from pathlib import Path
 
 from ha_ports_builder.config import HaPin, LayerPin, Port
+from ha_ports_builder.service import energy_node_manifest
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
@@ -108,8 +109,24 @@ def build_port_wheel(
         shutil.copytree(rewritten, package_dir)
         shutil.copyfile(REPO_ROOT / "NOTICE", package_dir / "NOTICE")
         shutil.copyfile(REPO_ROOT / "LICENSE", package_dir / "LICENSE")
+        port_data = {
+            key: value
+            for key, value in dataclasses.asdict(port).items()
+            if key not in ("schema", "service")
+        }
         (package_dir / "port.json").write_text(
-            json.dumps(dataclasses.asdict(port), indent=2) + "\n",
+            json.dumps(port_data, indent=2) + "\n",
+            encoding="utf-8",
+        )
+        (package_dir / "devices.schema.json").write_text(
+            json.dumps(port.schema, indent=2) + "\n", encoding="utf-8"
+        )
+        (package_dir / "service.json").write_text(
+            json.dumps(dataclasses.asdict(port.service), indent=2) + "\n",
+            encoding="utf-8",
+        )
+        (package_dir / "energy_node_manifest.json").write_text(
+            json.dumps(energy_node_manifest(port), indent=2) + "\n",
             encoding="utf-8",
         )
         packages = _packages(package_dir, import_name)

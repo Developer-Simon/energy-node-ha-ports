@@ -42,6 +42,19 @@ def make_root(root: Path, wheel_bytes: bytes) -> None:
         ),
         encoding="utf-8",
     )
+    (port_dir / "devices.schema.json").write_text(
+        json.dumps({"type": "array", "items": {"type": "object"}}), encoding="utf-8"
+    )
+    (port_dir / "service.json").write_text(
+        json.dumps(
+            {
+                "title": {"de": "Demo", "en": "Demo"},
+                "description": {"de": "Demo.", "en": "Demo."},
+                "poll_floor_s": 60,
+            }
+        ),
+        encoding="utf-8",
+    )
 
 
 def make_wheel(path: Path, init_text: str) -> bytes:

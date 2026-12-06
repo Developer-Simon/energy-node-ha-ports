@@ -43,12 +43,21 @@ class LayerPin:
 
 
 @dataclass(frozen=True)
+class ServiceInfo:
+    title: dict[str, str]
+    description: dict[str, str]
+    poll_floor_s: int
+
+
+@dataclass(frozen=True)
 class Port:
     domain: str
     revision: int
     requires_python: str
     extra_requirements: tuple[str, ...]
     smoke_record: dict
+    schema: dict
+    service: ServiceInfo
 
 
 def _load_json(path: Path) -> dict[str, Any]:
@@ -116,13 +125,36 @@ def load_layer(path: Path) -> LayerPin:
     )
 
 
+def _translated(data: dict[str, Any], path: Path, name: str) -> dict[str, str]:
+    value = _field(data, path, name, dict)
+    for lang in ("de", "en"):
+        if lang not in value:
+            raise ConfigError(f"{path}: field '{name}' is missing language '{lang}'")
+        if not isinstance(value[lang], str):
+            raise ConfigError(f"{path}: field '{name}.{lang}' must be str")
+    return dict(value)
+
+
+def load_service(path: Path) -> ServiceInfo:
+    path = Path(path)
+    data = _load_json(path)
+    return ServiceInfo(
+        title=_translated(data, path, "title"),
+        description=_translated(data, path, "description"),
+        poll_floor_s=_field(data, path, "poll_floor_s", int),
+    )
+
+
 def load_port(path: Path) -> Port:
     path = Path(path)
     data = _load_json(path)
+    port_dir = path.parent
     return Port(
         domain=_field(data, path, "domain", str),
         revision=_field(data, path, "revision", int),
         requires_python=_field(data, path, "requires_python", str),
         extra_requirements=_str_list(data, path, "extra_requirements"),
         smoke_record=_field(data, path, "smoke_record", dict),
+        schema=_load_json(port_dir / "devices.schema.json"),
+        service=load_service(port_dir / "service.json"),
     )
