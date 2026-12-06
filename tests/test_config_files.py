@@ -30,19 +30,19 @@ def test_real_config_files_load():
 
     layer = load_layer(ROOT / "layer.json")
     assert layer.repo == "https://github.com/Developer-Simon/energy-node"
-    assert layer.ref == "97a3e7ac50e03c54b93115a7e7983f77b39588de"
+    assert layer.ref == "fb0eb1c4a52af813f7725938985f75f9a7aff813"
     assert layer.layer_min == "0.6.1-pre.1"
 
 
 def test_layer_requirement_string():
     layer = LayerPin(
         repo="https://github.com/Developer-Simon/energy-node",
-        ref="97a3e7ac50e03c54b93115a7e7983f77b39588de",
+        ref="fb0eb1c4a52af813f7725938985f75f9a7aff813",
         layer_min="0.6.1-pre.1",
     )
     assert layer.requirement == (
         "energy-node-common[ha] @ git+https://github.com/Developer-Simon/energy-node"
-        "@97a3e7ac50e03c54b93115a7e7983f77b39588de#subdirectory=libs/energy_node_common"
+        "@fb0eb1c4a52af813f7725938985f75f9a7aff813#subdirectory=libs/energy_node_common"
     )
 
 
