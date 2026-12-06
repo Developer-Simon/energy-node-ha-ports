@@ -220,7 +220,7 @@ def _pretest(domain: str, port_wheel: Path, requirements: list[str], runner) -> 
     return True, ""
 
 
-def run(
+def _run(
     domain: str,
     *,
     root: Path,
@@ -272,13 +272,8 @@ def run(
 
         rejection = _check_manifest(manifest)
         if rejection is not None:
-            reason, detail = rejection
-            # The user may still want the integration, so offer a prefilled issue draft.
-            issue = _issue_url(
-                domain, ha.version, host_version, [], f"{reason}\n{detail}"
-            )
             return make_report(
-                "rejected", domain, reason=reason, detail=detail, issue=issue,
+                "rejected", domain, reason=rejection[0], detail=rejection[1],
             )
         warnings = _warnings(manifest)
 
@@ -290,6 +285,12 @@ def run(
             return make_report(
                 "failed", domain, reason="REWRITE", detail="\n".join(rewrite.problems),
                 warnings=warnings,
+            )
+
+        if not any(rewritten.rglob("*.py")):
+            return make_report(
+                "rejected", domain, reason="NO_CODE",
+                detail="the integration has no Python files to run", warnings=warnings,
             )
 
         missing = _missing_names(rewritten)
@@ -374,3 +375,40 @@ def run(
     return make_report(
         "ok", domain, warnings=warnings, pretest=pretest_status, port_dir=str(out),
     )
+
+
+# Reasons that get no issue draft: a curated domain is built by the release, an unknown
+# domain does not exist in the pinned Home Assistant release.
+NO_ISSUE_REASONS = frozenset({"CURATED", "UNKNOWN_DOMAIN"})
+
+
+def _ha_version_hint(root: Path) -> str:
+    try:
+        return load_ha(Path(root) / "ha.json").version
+    except (ConfigError, OSError):
+        return "unknown"
+
+
+def with_issue(report: dict, domain: str, root: Path) -> dict:
+    """Attach a prefilled issue draft to every failed or rejected report that lacks one."""
+    if report["status"] == "ok" or report["issue_url"] is not None:
+        return report
+    if report["reason"] in NO_ISSUE_REASONS:
+        return report
+    error = f"{report['reason']}\n{report['detail']}"
+    report["issue_url"] = _issue_url(
+        domain, _ha_version_hint(root), platform.python_version(), [], error
+    )
+    return report
+
+
+def run(domain: str, *, root: Path, arch: str, out: Path, **options) -> dict:
+    """Build ``domain`` and return the report. Every unexpected error becomes INTERNAL."""
+    root = Path(root)
+    try:
+        report = _run(domain, root=root, arch=arch, out=out, **options)
+    except Exception as exc:  # the report is always returned, never a traceback
+        report = make_report(
+            "failed", domain, reason="INTERNAL", detail=f"{type(exc).__name__}: {exc}"
+        )
+    return with_issue(report, domain, root)

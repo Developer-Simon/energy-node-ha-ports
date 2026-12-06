@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 
 import ha_ports_builder.expert as expert
+from ha_ports_builder.fetch import FetchError
 from ha_ports_builder.wheel import port_version
 
 REPO = Path(__file__).resolve().parent.parent
@@ -295,3 +296,75 @@ def test_expert_allows_allowlisted_dependencies(tmp_path):
     )
 
     assert report["status"] == "ok"
+
+
+def test_expert_manifest_only_component_is_rejected_without_crash(tmp_path):
+    root = make_root(tmp_path / "root")
+
+    def manifest_only(pin, domain, dest):
+        component = Path(dest) / domain
+        component.mkdir(parents=True)
+        (component / "manifest.json").write_text(
+            json.dumps({"domain": domain, "name": "Blinds"}), encoding="utf-8"
+        )
+        return component
+
+    report = expert.run(
+        "nina", root=root, arch="arm64", out=tmp_path / "out",
+        pretest=False, runner=FakeRunner(), fetch=manifest_only,
+    )
+
+    assert report["status"] == "rejected"
+    assert report["reason"] == "NO_CODE"
+    assert report["issue_url"] == "https://issues.test/new"
+
+
+def _fetch_raising(exc):
+    def fetch(pin, domain, dest):
+        raise exc
+    return fetch
+
+
+@pytest.mark.parametrize(
+    "reason, setup",
+    [
+        ("INTERNAL", lambda mp, root: {"fetch": _fetch_raising(RuntimeError("boom"))}),
+        ("FETCH", lambda mp, root: {"fetch": _fetch_raising(FetchError("cannot read the wheel"))}),
+        ("CONFIG", lambda mp, root: _broken_ha_json(root)),
+        ("REWRITE", lambda mp, root: {"fetch": make_fetch({"domain": "nina", "requirements": []}, "import homeassistant\n")}),
+        ("DOWNLOAD", lambda mp, root: {"runner": _failing_download("network unreachable")}),
+        ("NO_WHEEL", lambda mp, root: {"runner": FakeRunner(download_fails="pynina")}),
+        ("PRETEST", lambda mp, root: {"runner": FakeRunner(smoke_code=1), "pretest": True, "python_version": (3, 13)}),
+        ("BUILD", lambda mp, root: (mp.setattr(expert, "build_port_wheel", _raising_build) or {})),
+        ("MISSING_NAMES", lambda mp, root: (mp.setattr(expert, "_missing_names", lambda path: ["const.X"]) or {})),
+    ],
+)
+def test_every_failure_offers_an_issue_draft(tmp_path, monkeypatch, reason, setup):
+    root = make_root(tmp_path / "root")
+    options = setup(monkeypatch, root) or {}
+    options.setdefault("fetch", make_fetch({"domain": "nina", "name": "Nina", "requirements": ["pynina==0.3.6"]}))
+    options.setdefault("runner", FakeRunner())
+    options.setdefault("pretest", False)
+
+    report = expert.run("nina", root=root, arch="arm64", out=tmp_path / "out", **options)
+
+    assert report["status"] == "failed", report
+    assert report["reason"].startswith(reason), report
+    assert report["issue_url"] == "https://issues.test/new"
+    assert report["port_dir"] is None
+
+
+def _failing_download(stderr):
+    def runner(cmd, **kwargs):
+        return subprocess.CompletedProcess(cmd, 1, "", stderr)
+    return runner
+
+
+def _raising_build(*args, **kwargs):
+    from ha_ports_builder.wheel import WheelError
+    raise WheelError("pip wheel failed")
+
+
+def _broken_ha_json(root):
+    (root / "ha.json").write_text("not json", encoding="utf-8")
+    return {}

@@ -212,9 +212,9 @@ def _cmd_expert(args: argparse.Namespace) -> int:
             pretest=not args.no_pretest,
         )
     except Exception as exc:  # the report is always written, even for unexpected errors
-        report = expert.make_report(
+        report = expert.with_issue(expert.make_report(
             "failed", args.domain, reason="INTERNAL", detail=f"{type(exc).__name__}: {exc}"
-        )
+        ), args.domain, Path(args.root))
     report_path.parent.mkdir(parents=True, exist_ok=True)
     report_path.write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     reason = f" {report['reason']}" if report["reason"] else ""
