@@ -73,6 +73,17 @@ def _component_files(wheel: Path, domain: str) -> dict[str, list[str]]:
     return files
 
 
+def changed_components(old_wheel: Path, new_wheel: Path, domains) -> list[str]:
+    """Return the sorted domains whose component files differ between two wheels."""
+    changed = [
+        domain
+        for domain in domains
+        if _component_files(Path(old_wheel), domain)
+        != _component_files(Path(new_wheel), domain)
+    ]
+    return sorted(changed)
+
+
 def component_diff(
     old_wheel: Path, new_wheel: Path, domains, max_lines: int = DIFF_LINE_LIMIT
 ) -> str:
@@ -129,11 +140,24 @@ def main(argv: list[str] | None = None) -> int:
         new_version = bump(ha_json)
         if new_version is None:
             return 0
+        old_wheel = download_ha_wheel(previous, cache)
+        new_wheel = download_ha_wheel(load_ha(ha_json), cache)
+        domains = _discover(root)
+        if not changed_components(old_wheel, new_wheel, domains):
+            ha_json.write_text(
+                json.dumps({"version": previous.version, "sha256": previous.sha256})
+                + "\n",
+                encoding="utf-8",
+            )
+            print(
+                f"no change in the ported components between Home Assistant "
+                f"{previous.version} and {new_version}, the pin stays",
+                file=sys.stderr,
+            )
+            return 0
         print(new_version)
         if args.diff_out:
-            old_wheel = download_ha_wheel(previous, cache)
-            new_wheel = download_ha_wheel(load_ha(ha_json), cache)
-            diff = component_diff(old_wheel, new_wheel, _discover(root))
+            diff = component_diff(old_wheel, new_wheel, domains)
             Path(args.diff_out).write_text(diff, encoding="utf-8")
     except (ConfigError, FetchError, OSError) as exc:
         print(f"error: {exc}", file=sys.stderr)

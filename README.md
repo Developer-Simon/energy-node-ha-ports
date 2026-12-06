@@ -42,7 +42,7 @@ The release job signs with the secret `PORTS_SIGNING_KEY` and verifies the resul
 
 ## Staying current
 
-A scheduled workflow checks PyPI every day. When a new stable Home Assistant release appears, it opens a pull request that bumps `ha.json` and shows what changed in the ported components.
+A scheduled workflow checks PyPI every day. When a new stable Home Assistant release appears, it opens a pull request that bumps `ha.json` and shows what changed in the ported components. If the ported components are identical to the pinned release, it only checks, keeps the pin and opens no pull request, so there is no release either.
 
 ## License
 

@@ -3,7 +3,13 @@ import io
 import json
 import zipfile
 
-from ha_ports_builder.bump import bump, component_diff, latest_stable, main
+from ha_ports_builder.bump import (
+    bump,
+    changed_components,
+    component_diff,
+    latest_stable,
+    main,
+)
 
 PYPI_ALL = "https://pypi.org/pypi/homeassistant/json"
 
@@ -151,3 +157,117 @@ def test_main_prints_nothing_when_current(tmp_path, capsys, monkeypatch):
 
     assert main(["--root", str(tmp_path)]) == 0
     assert capsys.readouterr().out == ""
+
+
+def _write_wheels(tmp_path, old_files, new_files):
+    old_path = tmp_path / "old.whl"
+    new_path = tmp_path / "new.whl"
+    old_path.write_bytes(_zip_bytes(old_files))
+    new_path.write_bytes(_zip_bytes(new_files))
+    return old_path, new_path
+
+
+def test_changed_components_detects_changed_line(tmp_path):
+    old_path, new_path = _write_wheels(
+        tmp_path,
+        {"homeassistant/components/demo/a.py": b"x = 1\n"},
+        {"homeassistant/components/demo/a.py": b"x = 2\n"},
+    )
+
+    assert changed_components(old_path, new_path, ["demo"]) == ["demo"]
+
+
+def test_changed_components_detects_added_file(tmp_path):
+    old_path, new_path = _write_wheels(
+        tmp_path,
+        {"homeassistant/components/demo/a.py": b"x = 1\n"},
+        {
+            "homeassistant/components/demo/a.py": b"x = 1\n",
+            "homeassistant/components/demo/b.py": b"y = 1\n",
+        },
+    )
+
+    assert changed_components(old_path, new_path, ["demo"]) == ["demo"]
+
+
+def test_changed_components_empty_when_identical(tmp_path):
+    files = {
+        "homeassistant/components/demo/a.py": b"x = 1\n",
+        "homeassistant/components/demo/manifest.json": b'{"domain": "demo"}\n',
+    }
+    old_path, new_path = _write_wheels(tmp_path, files, dict(files))
+
+    assert changed_components(old_path, new_path, ["demo"]) == []
+
+
+def test_changed_components_only_considers_listed_domains(tmp_path):
+    old_path, new_path = _write_wheels(
+        tmp_path,
+        {
+            "homeassistant/components/demo/a.py": b"x = 1\n",
+            "homeassistant/components/other/a.py": b"x = 1\n",
+        },
+        {
+            "homeassistant/components/demo/a.py": b"x = 1\n",
+            "homeassistant/components/other/a.py": b"x = 2\n",
+        },
+    )
+
+    assert changed_components(old_path, new_path, ["demo"]) == []
+    assert changed_components(old_path, new_path, ["other", "demo"]) == ["other"]
+
+
+def _setup_bump_root(tmp_path, monkeypatch, old_files, new_files, ports=("demo",)):
+    """Pin 2026.11.3, offer 2026.12.0 and serve the given wheel contents offline."""
+    digest = "f" * 64
+    ha_json = tmp_path / "ha.json"
+    ha_json.write_text(
+        json.dumps({"version": "2026.11.3", "sha256": "old"}) + "\n", encoding="utf-8"
+    )
+    for port in ports:
+        port_dir = tmp_path / "ports" / port
+        port_dir.mkdir(parents=True)
+        (port_dir / "port.json").write_text("{}", encoding="utf-8")
+    opener = FakeOpener(
+        {"2026.11.3": [], "2026.12.0": []},
+        version_json={
+            _version_url("2026.12.0"): {"urls": [_wheel_entry("2026.12.0", digest)]}
+        },
+    )
+    monkeypatch.setattr("ha_ports_builder.bump.urllib.request.urlopen", opener)
+
+    old_path, new_path = _write_wheels(tmp_path, old_files, new_files)
+
+    def fake_download(pin, cache_dir, opener=None):
+        return old_path if pin.version == "2026.11.3" else new_path
+
+    monkeypatch.setattr("ha_ports_builder.bump.download_ha_wheel", fake_download)
+    return ha_json, digest
+
+
+def test_main_keeps_pin_when_ported_components_unchanged(tmp_path, capsys, monkeypatch):
+    files = {"homeassistant/components/demo/a.py": b"x = 1\n"}
+    ha_json, _digest = _setup_bump_root(tmp_path, monkeypatch, files, dict(files))
+    original = json.dumps({"version": "2026.11.3", "sha256": "old"}) + "\n"
+
+    assert main(["--root", str(tmp_path)]) == 0
+
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "no change in the ported components" in captured.err
+    assert ha_json.read_text(encoding="utf-8") == original
+
+
+def test_main_bumps_when_a_ported_component_changed(tmp_path, capsys, monkeypatch):
+    old_files = {"homeassistant/components/demo/a.py": b"x = 1\n"}
+    new_files = {"homeassistant/components/demo/a.py": b"x = 2\n"}
+    ha_json, digest = _setup_bump_root(tmp_path, monkeypatch, old_files, new_files)
+
+    assert main(["--root", str(tmp_path)]) == 0
+
+    assert capsys.readouterr().out == "2026.12.0\n"
+    assert json.loads(ha_json.read_text(encoding="utf-8")) == {
+        "version": "2026.12.0",
+        "sha256": digest,
+    }
+
