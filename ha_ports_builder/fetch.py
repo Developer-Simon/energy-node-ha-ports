@@ -18,8 +18,9 @@ class FetchError(Exception):
     """The Home Assistant wheel could not be fetched, verified or extracted."""
 
 
-def _urlopen(url: str):
-    return urllib.request.urlopen(url, timeout=60)
+def _urlopen(url: str, headers: dict[str, str] | None = None):
+    target = urllib.request.Request(url, headers=headers) if headers else url
+    return urllib.request.urlopen(target, timeout=60)
 
 
 def _wheel_name(version: str) -> str:
