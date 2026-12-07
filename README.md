@@ -48,7 +48,7 @@ The release job signs with the secret `PORTS_SIGNING_KEY` and verifies the resul
 
 Report reason codes:
 
-- `rejected`: `CURATED` (shipped by the release), `UNKNOWN_DOMAIN`, `HARDWARE_DISCOVERY` (bluetooth or usb keys), `UNSUPPORTED_TYPE` (integration type hardware or system), `DEPENDENCIES` (a dependency outside `http`, `network`, `zone`), `NO_CODE` (the component has no Python files)
+- `rejected`: `CURATED` (shipped by the release), `UNKNOWN_DOMAIN`, `HARDWARE_DISCOVERY` (bluetooth or usb keys), `UNSUPPORTED_TYPE` (integration type hardware or system), `DEPENDENCIES` (a hard dependency outside `http`, `network`, `zone`, entries in `after_dependencies` only give a warning), `NO_CODE` (the component has no Python files)
 - `failed`: `FETCH` (component could not be read), `CONFIG`, `REWRITE`, `MISSING_NAMES`, `NO_WHEEL <package>`, `DOWNLOAD`, `BUILD`, `PRETEST`, `INTERNAL` (unexpected error).
 
 Every `failed` and `rejected` report carries a prefilled `issue_url`, except `CURATED` and `UNKNOWN_DOMAIN`. The draft holds the reason and detail, never device data.

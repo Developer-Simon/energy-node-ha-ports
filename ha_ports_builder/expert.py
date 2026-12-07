@@ -187,21 +187,30 @@ def _check_manifest(manifest: dict) -> tuple[str, str] | None:
     integration_type = manifest.get("integration_type")
     if integration_type in UNSUPPORTED_INTEGRATION_TYPES:
         return "UNSUPPORTED_TYPE", f"integration_type: {integration_type}"
-    dependencies = [
-        *manifest.get("dependencies", []),
-        *manifest.get("after_dependencies", []),
+    # after_dependencies only orders the setup in Home Assistant when the other
+    # integration is there, so it never rejects. See _warnings.
+    outside = [
+        dep for dep in manifest.get("dependencies", []) if dep not in ALLOWED_DEPENDENCIES
     ]
-    outside = [dep for dep in dependencies if dep not in ALLOWED_DEPENDENCIES]
     if outside:
         return "DEPENDENCIES", "dependencies outside the allowlist: " + ", ".join(outside)
     return None
 
 
 def _warnings(manifest: dict) -> list[str]:
+    warnings = []
     iot_class = str(manifest.get("iot_class", ""))
     if "push" in iot_class:
-        return [f"iot_class {iot_class}: push updates are not used by energy-node"]
-    return []
+        warnings.append(f"iot_class {iot_class}: push updates are not used by energy-node")
+    optional = [
+        str(dep) for dep in manifest.get("after_dependencies", []) if dep not in ALLOWED_DEPENDENCIES
+    ]
+    if optional:
+        warnings.append(
+            f"OPTIONAL_DEPENDENCIES: {', '.join(optional)} is not available on the node, "
+            "the integration runs without it"
+        )
+    return warnings
 
 
 def _pretest(domain: str, port_wheel: Path, requirements: list[str], runner) -> tuple[bool, str]:
