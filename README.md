@@ -44,7 +44,7 @@ The release job signs with the secret `PORTS_SIGNING_KEY` and verifies the resul
 
 ## Expert mode
 
-`python -m ha_ports_builder components [--json]` lists every domain of the pinned Home Assistant wheel and marks the curated ones. `python -m ha_ports_builder expert <domain> --arch arm64|amd64 --out DIR --report FILE` builds one integration as an unsigned port into DIR and always writes the JSON report to FILE. Expert ports are never signed or published in the catalog. Exit code 0 means `ok`, 1 `failed`, 2 `rejected`.
+`python -m ha_ports_builder components [--json]` lists every domain of the pinned Home Assistant wheel and marks the curated ones. `python -m ha_ports_builder expert <domain> --arch arm64|amd64 --out DIR --report FILE` builds one integration as an unsigned port into DIR and always writes the JSON report to FILE. Expert ports are never signed or published in the catalog. Exit code 0 means `ok`, 1 `failed`, 2 `rejected`. The form defaults of the integration's `config_flow.py` prefill the hint defaults of each entry key, read statically without running the code, and secret keys never get a value.
 
 Report reason codes:
 
@@ -52,6 +52,8 @@ Report reason codes:
 - `failed`: `FETCH` (component could not be read), `CONFIG`, `REWRITE`, `MISSING_NAMES`, `NO_WHEEL <package>`, `DOWNLOAD`, `BUILD`, `PRETEST`, `INTERNAL` (unexpected error).
 
 Every `failed` and `rejected` report carries a prefilled `issue_url`, except `CURATED` and `UNKNOWN_DOMAIN`. The draft holds the reason and detail, never device data.
+
+An `ok` report also carries `devices_hint`: the config entry keys the integration reads from its code (key, where, required, default, secret, label, description), plus warnings `dynamic_access` or `truncated`. The builder scans the unwritten component with `ast` only and never runs it. The same data is written as `devices_hint.json` next to `port.json`, for viewing only. The installer copies just `port.json` and the wheels. `devices_hint` is `null` for `failed` and `rejected` reports.
 
 The static smoke test needs the compatibility layer `energy_node_common` with its `paho-mqtt` dependency importable in the builder environment.
 

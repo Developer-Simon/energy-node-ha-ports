@@ -20,6 +20,7 @@ import re
 import subprocess
 import sys
 import tempfile
+from dataclasses import asdict
 from pathlib import Path
 
 from ha_ports_builder.config import (
@@ -34,6 +35,7 @@ from ha_ports_builder.config import (
 )
 from ha_ports_builder.deps import MissingWheel, download_wheels
 from ha_ports_builder.fetch import FetchError, _urlopen
+from ha_ports_builder.hints import apply_labels, load_strings, scan_entry_keys
 from ha_ports_builder.remote_zip import extract_component_remote, list_components
 from ha_ports_builder.rewrite import apply_rules
 from ha_ports_builder.service import energy_node_manifest
@@ -77,6 +79,7 @@ def make_report(
     pretest: str = "skipped",
     issue: str | None = None,
     port_dir: str | None = None,
+    devices_hint: dict | None = None,
 ) -> dict:
     """The report the installer reads, see the contract in the energy-node specification."""
     return {
@@ -89,6 +92,7 @@ def make_report(
         "pretest": pretest,
         "issue_url": issue,
         "port_dir": port_dir,
+        "devices_hint": devices_hint,
     }
 
 
@@ -132,6 +136,16 @@ def _issue_url(domain: str, ha_version: str, python_version: str, missing: list[
     from energy_node_common.ha.report import issue_url
 
     return issue_url(domain, ha_version, python_version, missing, error)
+
+
+def _devices_hint(component: Path) -> dict:
+    """Config entry keys of the unwritten component. A scan error never fails the build."""
+    try:
+        keys, warnings = scan_entry_keys(component)
+        keys = apply_labels(keys, load_strings(component))
+        return {"keys": [asdict(key) for key in keys], "warnings": warnings}
+    except Exception:
+        return {"keys": [], "warnings": ["scan_failed"]}
 
 
 def _sha256(path: Path) -> str:
@@ -276,6 +290,7 @@ def _run(
                 "rejected", domain, reason=rejection[0], detail=rejection[1],
             )
         warnings = _warnings(manifest)
+        devices_hint = _devices_hint(component)
 
         rewritten = work / "rewritten"
         rewrite = apply_rules(
@@ -372,8 +387,10 @@ def _run(
         },
     }
     (out / "port.json").write_text(json.dumps(port_json, indent=2) + "\n", encoding="utf-8")
+    (out / "devices_hint.json").write_text(json.dumps(devices_hint, indent=2) + "\n", encoding="utf-8")
     return make_report(
         "ok", domain, warnings=warnings, pretest=pretest_status, port_dir=str(out),
+        devices_hint=devices_hint,
     )
 
 
