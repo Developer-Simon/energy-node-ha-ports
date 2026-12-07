@@ -46,10 +46,10 @@ def make_fetch(manifest: dict, code: str = "VALUE = 1\n"):
     return fetch
 
 
-def fake_build(rewritten, port, ha, layer, requirements, out_dir):
+def fake_build(rewritten, port, ha, layer, requirements, out_dir, version=None):
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
-    wheel = out_dir / f"energy_node_ha_{port.domain}-{port_version(ha, port)}-py3-none-any.whl"
+    wheel = out_dir / f"energy_node_ha_{port.domain}-{version or port_version(ha, port)}-py3-none-any.whl"
     wheel.write_bytes(b"port wheel")
     return wheel
 

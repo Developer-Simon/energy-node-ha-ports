@@ -57,6 +57,23 @@ An `ok` report also carries `devices_hint`: the config entry keys the integratio
 
 The static smoke test needs the compatibility layer `energy_node_common` with its `paho-mqtt` dependency importable in the builder environment.
 
+## HACS custom integrations
+
+`python -m ha_ports_builder hacs <owner/name or URL> --arch arm64|amd64 --out DIR --report FILE [--ref REF] [--domain D] [--cache DIR] [--listed|--not-listed]` builds one GitHub repository of a HACS custom integration as an unsigned, local port. It takes the latest release, or the default branch when there is none, and reads the token from `GITHUB_TOKEN` when it is set. The token is never written to the report or the port.
+
+The repository is untrusted. Its code is never imported or run on the machine that builds it. The static smoke test does not run for HACS ports. The real check runs later, sandboxed, on the node. pip only downloads finished wheels, and requirements must be plain names with an optional version. URLs, paths and options are rejected with `REQUIREMENTS`.
+
+The report has the same shape as the expert report, plus a `source` object with the repository, commit, release, archive hash and license. `pretest` is always `skipped`. Exit code 0 means `ok`, 1 `failed`, 2 `rejected`.
+
+Report reason codes beyond the expert ones:
+
+- `rejected`: `MULTIPLE_DOMAINS` (with a `domains` list, rerun with `--domain`), `REQUIREMENTS`
+- `failed`: `GITHUB_RATE_LIMIT` (the detail names the reset time), `GITHUB_NOT_FOUND`, `ARCHIVE_UNSAFE`, `NO_COMPONENT`, `DOMAIN_MISMATCH`
+
+Warnings: `HA_NEWER`, `SHADOWS_CURATED`, `NO_RELEASE`, `NO_LICENSE`, `NOT_LISTED`, and the push warning of the expert mode.
+
+Only layer failures (`REWRITE`, `MISSING_NAMES`, `NO_WHEEL`, `BUILD`) get an `issue_url`. It points to this repository with the label `hacs`, never to the author of the integration.
+
 ## Staying current
 
 A scheduled workflow checks PyPI every day. When a new stable Home Assistant release appears, it opens a pull request that bumps `ha.json` and shows what changed in the ported components. If the ported components are identical to the pinned release, it only checks, keeps the pin and opens no pull request, so there is no release either.
