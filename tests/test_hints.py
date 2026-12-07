@@ -242,3 +242,19 @@ def test_scan_ignores_migration_code(tmp_path):
     keys, warnings = scan_entry_keys(root)
     assert [(k.where, k.key) for k in keys] == [("data", "host")]
     assert warnings == []
+
+
+def test_apply_labels_section_key_uses_section_name(tmp_path):
+    strings = {"config": {"step": {"user": {
+        "data": {"host": "Host name"},
+        "sections": {"filters": {
+            "name": "Filters",
+            "description": "Which filters to use",
+        }},
+    }}}}
+    keys, _ = scan_entry_keys(_component(tmp_path, {
+        "__init__.py": 'def setup(entry):\n    return entry.options.get("filters")\n',
+    }))
+    labelled = apply_labels(keys, strings)
+    assert labelled[0].label == "Filters"
+    assert labelled[0].description == "Which filters to use"

@@ -256,14 +256,42 @@ def _find_text(sources: list[dict], field: str, key: str) -> str | None:
     return None
 
 
+def _plain_text(value: object) -> str | None:
+    if isinstance(value, str) and value and not value.startswith("[%key:"):
+        return value
+    return None
+
+
+def _find_section_text(strings: dict, key: str) -> tuple[str | None, str | None]:
+    """Return the name and description of the section called ``key``."""
+    for root in ("config", "options"):
+        steps = _as_dict(_as_dict(strings.get(root)).get("step")).values()
+        for step in steps:
+            section = _as_dict(_as_dict(step).get("sections")).get(key)
+            if not isinstance(section, dict):
+                continue
+            name = _plain_text(section.get("name"))
+            description = _plain_text(section.get("description"))
+            if name is not None or description is not None:
+                return name, description
+    return None, None
+
+
 def apply_labels(keys: list[EntryKey], strings: dict) -> list[EntryKey]:
-    """Return copies of ``keys`` with label and description from ``strings``."""
+    """Return copies of ``keys`` with label and description from ``strings``.
+
+    A key without a data label that names a section takes the section's
+    name as label and its description as description.
+    """
     sources = _text_sources(strings)
-    return [
-        replace(
-            k,
-            label=_find_text(sources, "data", k.key),
-            description=_find_text(sources, "data_description", k.key),
-        )
-        for k in keys
-    ]
+    out: list[EntryKey] = []
+    for k in keys:
+        label = _find_text(sources, "data", k.key)
+        description = _find_text(sources, "data_description", k.key)
+        if label is None:
+            section_name, section_description = _find_section_text(strings, k.key)
+            label = section_name
+            if description is None:
+                description = section_description
+        out.append(replace(k, label=label, description=description))
+    return out
