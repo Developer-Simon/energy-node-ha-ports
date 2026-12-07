@@ -17,10 +17,11 @@ import json
 import os
 import platform
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
-from dataclasses import asdict
+from dataclasses import asdict, dataclass
 from pathlib import Path
 
 from ha_ports_builder.config import (
@@ -28,6 +29,7 @@ from ha_ports_builder.config import (
     HaPin,
     LayerPin,
     Port,
+    Rules,
     ServiceInfo,
     load_ha,
     load_layer,
@@ -49,6 +51,7 @@ REVISION = 0
 POLL_FLOOR_S = 60
 DEVICES_SCHEMA = {"type": "array", "items": {"type": "object"}}
 DESCRIPTION = {"de": "Expertenmodus, nicht signiert", "en": "Expert mode, not signed"}
+HACS_DESCRIPTION = {"de": "HACS, experimentell, nicht signiert", "en": "HACS, experimental, not signed"}
 EXTRA_REQUIREMENTS = ("aiohttp",)
 # Packages the installer already provides on the node. They never enter a port.
 BASE_PACKAGES = ("energy-node-common", "paho-mqtt")
@@ -184,21 +187,30 @@ def _check_manifest(manifest: dict) -> tuple[str, str] | None:
     integration_type = manifest.get("integration_type")
     if integration_type in UNSUPPORTED_INTEGRATION_TYPES:
         return "UNSUPPORTED_TYPE", f"integration_type: {integration_type}"
-    dependencies = [
-        *manifest.get("dependencies", []),
-        *manifest.get("after_dependencies", []),
+    # after_dependencies only orders the setup in Home Assistant when the other
+    # integration is there, so it never rejects. See _warnings.
+    outside = [
+        dep for dep in manifest.get("dependencies", []) if dep not in ALLOWED_DEPENDENCIES
     ]
-    outside = [dep for dep in dependencies if dep not in ALLOWED_DEPENDENCIES]
     if outside:
         return "DEPENDENCIES", "dependencies outside the allowlist: " + ", ".join(outside)
     return None
 
 
 def _warnings(manifest: dict) -> list[str]:
+    warnings = []
     iot_class = str(manifest.get("iot_class", ""))
     if "push" in iot_class:
-        return [f"iot_class {iot_class}: push updates are not used by energy-node"]
-    return []
+        warnings.append(f"iot_class {iot_class}: push updates are not used by energy-node")
+    optional = [
+        str(dep) for dep in manifest.get("after_dependencies", []) if dep not in ALLOWED_DEPENDENCIES
+    ]
+    if optional:
+        warnings.append(
+            f"OPTIONAL_DEPENDENCIES: {', '.join(optional)} is not available on the node, "
+            "the integration runs without it"
+        )
+    return warnings
 
 
 def _pretest(domain: str, port_wheel: Path, requirements: list[str], runner) -> tuple[bool, str]:
@@ -232,6 +244,141 @@ def _pretest(domain: str, port_wheel: Path, requirements: list[str], runner) -> 
             output = f"{result.stdout or ''}{result.stderr or ''}"
             return False, output[-ISSUE_ERROR_CHARS:]
     return True, ""
+
+
+@dataclass
+class Staged:
+    """A port built into a staging folder. The folder holds the wheel, deps and port.json."""
+
+    wheel: Path
+    requirements: list[str]
+
+
+def _hacs_version(source: dict) -> str:
+    """HACS ports are versioned by their pinned commit, they are not HA releases."""
+    return f"0.0.0+hacs.{source['commit'][:12]}"
+
+
+def stage_port(
+    component: Path,
+    manifest: dict,
+    domain: str,
+    *,
+    ha: HaPin,
+    rules: Rules,
+    layer: LayerPin,
+    arch: str,
+    stage: Path,
+    runner=subprocess.run,
+    cache: Path | None = None,
+    warnings: list[str] | None = None,
+    source: dict | None = None,
+) -> Staged | dict:
+    """Rewrite, check, build and download one integration into ``stage``.
+
+    The steps are shared by expert ports and HACS ports. Returns a failed or
+    rejected report, or a Staged port. The caller publishes the stage only
+    after every later step has succeeded.
+    """
+    warnings = list(warnings or [])
+    stage = Path(stage)
+    with tempfile.TemporaryDirectory() as tmp:
+        rewritten = Path(tmp) / "rewritten"
+        rewrite = apply_rules(
+            component, rewritten, rules, ha_version=ha.version, domain=domain, source=source
+        )
+        if rewrite.problems:
+            return make_report(
+                "failed", domain, reason="REWRITE", detail="\n".join(rewrite.problems),
+                warnings=warnings,
+            )
+
+        if not any(rewritten.rglob("*.py")):
+            return make_report(
+                "rejected", domain, reason="NO_CODE",
+                detail="the integration has no Python files to run", warnings=warnings,
+            )
+
+        missing = _missing_names(rewritten)
+        if missing:
+            error = "missing names: " + ", ".join(missing)
+            return make_report(
+                "failed", domain, reason="MISSING_NAMES", detail=error, warnings=warnings,
+                missing=missing,
+            )
+
+        requirements = list(manifest.get("requirements", []))
+        title = str(manifest.get("name") or domain)
+        description = dict(HACS_DESCRIPTION if source else DESCRIPTION)
+        port = Port(
+            domain=domain,
+            revision=REVISION,
+            requires_python=PORT_REQUIRES_PYTHON,
+            extra_requirements=(),
+            smoke_record={},
+            schema=DEVICES_SCHEMA,
+            service=ServiceInfo(
+                title={"de": title, "en": title},
+                description=description,
+                poll_floor_s=POLL_FLOOR_S,
+            ),
+        )
+        version = _hacs_version(source) if source else port_version(ha, port)
+        try:
+            wheel = build_port_wheel(
+                rewritten, port, ha, layer, requirements, stage, version=version
+            )
+        except WheelError as exc:
+            return make_report("failed", domain, reason="BUILD", detail=str(exc), warnings=warnings)
+
+        download_reqs = _without_base([*requirements, *EXTRA_REQUIREMENTS])
+        try:
+            deps = download_wheels(
+                download_reqs, arch, stage, runner=runner,
+                cache_dir=(cache / "pip") if cache else None,
+            )
+        except MissingWheel as exc:
+            pip_output = exc.output[-ISSUE_ERROR_CHARS:]
+            return make_report(
+                "failed", domain, reason=f"NO_WHEEL {exc.package}",
+                detail=pip_output or f"no finished {arch} wheel for {exc.package}",
+                warnings=warnings,
+            )
+        except RuntimeError as exc:
+            return make_report("failed", domain, reason="DOWNLOAD", detail=str(exc), warnings=warnings)
+
+    port_json = {
+        "format": PORT_FORMAT,
+        "expert": True,
+        "domain": domain,
+        "version": version,
+        "ha_version": ha.version,
+        "requires_python": PORT_REQUIRES_PYTHON,
+        "layer_min": layer.layer_min,
+        "wheel": {"filename": wheel.name, "sha256": _sha256(wheel)},
+        "deps": [
+            {"filename": dep.name, "sha256": _sha256(dep)}
+            for dep in sorted(deps, key=lambda path: path.name)
+        ],
+        "manifest": energy_node_manifest(port, expert=True, hacs=source is not None),
+        "built": {
+            "python": platform.python_version(),
+            "builder": BUILDER_VERSION,
+            "arch": arch,
+        },
+    }
+    if source is not None:
+        port_json["source"] = dict(source)
+    (stage / "port.json").write_text(json.dumps(port_json, indent=2) + "\n", encoding="utf-8")
+    return Staged(wheel=wheel, requirements=requirements)
+
+
+def publish(stage: Path, out: Path) -> None:
+    """Move every staged file into ``out``."""
+    out = Path(out)
+    out.mkdir(parents=True, exist_ok=True)
+    for item in sorted(Path(stage).iterdir()):
+        shutil.move(str(item), str(out / item.name))
 
 
 def _run(
@@ -292,72 +439,18 @@ def _run(
         warnings = _warnings(manifest)
         devices_hint = _devices_hint(component)
 
-        rewritten = work / "rewritten"
-        rewrite = apply_rules(
-            component, rewritten, rules, ha_version=ha.version, domain=domain
+        stage = work / "port"
+        stage.mkdir()
+        staged = stage_port(
+            component, manifest, domain, ha=ha, rules=rules, layer=layer, arch=arch,
+            stage=stage, runner=runner, cache=cache, warnings=warnings,
         )
-        if rewrite.problems:
-            return make_report(
-                "failed", domain, reason="REWRITE", detail="\n".join(rewrite.problems),
-                warnings=warnings,
-            )
-
-        if not any(rewritten.rglob("*.py")):
-            return make_report(
-                "rejected", domain, reason="NO_CODE",
-                detail="the integration has no Python files to run", warnings=warnings,
-            )
-
-        missing = _missing_names(rewritten)
-        if missing:
-            error = "missing names: " + ", ".join(missing)
-            return make_report(
-                "failed", domain, reason="MISSING_NAMES", detail=error, warnings=warnings,
-                missing=missing,
-                issue=_issue_url(domain, ha.version, host_version, missing, error),
-            )
-
-        requirements = list(manifest.get("requirements", []))
-        title = str(manifest.get("name") or domain)
-        port = Port(
-            domain=domain,
-            revision=REVISION,
-            requires_python=PORT_REQUIRES_PYTHON,
-            extra_requirements=(),
-            smoke_record={},
-            schema=DEVICES_SCHEMA,
-            service=ServiceInfo(
-                title={"de": title, "en": title},
-                description=dict(DESCRIPTION),
-                poll_floor_s=POLL_FLOOR_S,
-            ),
-        )
-        out.mkdir(parents=True, exist_ok=True)
-        try:
-            wheel = build_port_wheel(rewritten, port, ha, layer, requirements, out)
-        except WheelError as exc:
-            return make_report("failed", domain, reason="BUILD", detail=str(exc), warnings=warnings)
-
-        download_reqs = _without_base([*requirements, *EXTRA_REQUIREMENTS])
-        try:
-            deps = download_wheels(
-                download_reqs, arch, out, runner=runner,
-                cache_dir=(cache / "pip") if cache else None,
-            )
-        except MissingWheel as exc:
-            pip_output = exc.output[-ISSUE_ERROR_CHARS:]
-            return make_report(
-                "failed", domain, reason=f"NO_WHEEL {exc.package}",
-                detail=pip_output or f"no finished {arch} wheel for {exc.package}",
-                warnings=warnings,
-                issue=_issue_url(domain, ha.version, host_version, [], pip_output or f"no wheel for {exc.package}"),
-            )
-        except RuntimeError as exc:
-            return make_report("failed", domain, reason="DOWNLOAD", detail=str(exc), warnings=warnings)
+        if isinstance(staged, dict):
+            return staged
 
         pretest_status = "skipped"
         if pretest and host_python >= PRETEST_MIN:
-            ok, detail = _pretest(domain, wheel, requirements, runner)
+            ok, detail = _pretest(domain, staged.wheel, staged.requirements, runner)
             if not ok:
                 return make_report(
                     "failed", domain, reason="PRETEST", detail=detail, warnings=warnings,
@@ -365,28 +458,8 @@ def _run(
                     issue=_issue_url(domain, ha.version, host_version, [], detail),
                 )
             pretest_status = "ok"
+        publish(stage, out)
 
-    port_json = {
-        "format": PORT_FORMAT,
-        "expert": True,
-        "domain": domain,
-        "version": port_version(ha, port),
-        "ha_version": ha.version,
-        "requires_python": PORT_REQUIRES_PYTHON,
-        "layer_min": layer.layer_min,
-        "wheel": {"filename": wheel.name, "sha256": _sha256(wheel)},
-        "deps": [
-            {"filename": dep.name, "sha256": _sha256(dep)}
-            for dep in sorted(deps, key=lambda path: path.name)
-        ],
-        "manifest": energy_node_manifest(port, expert=True),
-        "built": {
-            "python": platform.python_version(),
-            "builder": BUILDER_VERSION,
-            "arch": arch,
-        },
-    }
-    (out / "port.json").write_text(json.dumps(port_json, indent=2) + "\n", encoding="utf-8")
     (out / "devices_hint.json").write_text(json.dumps(devices_hint, indent=2) + "\n", encoding="utf-8")
     return make_report(
         "ok", domain, warnings=warnings, pretest=pretest_status, port_dir=str(out),
@@ -414,7 +487,7 @@ def with_issue(report: dict, domain: str, root: Path) -> dict:
         return report
     error = f"{report['reason']}\n{report['detail']}"
     report["issue_url"] = _issue_url(
-        domain, _ha_version_hint(root), platform.python_version(), [], error
+        domain, _ha_version_hint(root), platform.python_version(), report["missing_names"], error
     )
     return report
 

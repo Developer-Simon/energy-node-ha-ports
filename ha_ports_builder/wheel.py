@@ -102,11 +102,15 @@ def build_port_wheel(
     layer: LayerPin,
     requirements: list[str],
     out_dir: Path,
+    version: str | None = None,
 ) -> Path:
-    """Build the port wheel into out_dir and return its path."""
+    """Build the port wheel into out_dir and return its path.
+
+    ``version`` overrides the default version of the port, used for HACS sources.
+    """
     rewritten = Path(rewritten)
     out_dir = Path(out_dir)
-    version = port_version(ha, port)
+    version = version or port_version(ha, port)
     dist = _dist_name(port.domain)
     import_name = _import_name(port.domain)
     wheel_name = f"{import_name}-{version}-py3-none-any.whl"

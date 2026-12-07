@@ -46,10 +46,10 @@ def make_fetch(manifest: dict, code: str = "VALUE = 1\n"):
     return fetch
 
 
-def fake_build(rewritten, port, ha, layer, requirements, out_dir):
+def fake_build(rewritten, port, ha, layer, requirements, out_dir, version=None):
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
-    wheel = out_dir / f"energy_node_ha_{port.domain}-{port_version(ha, port)}-py3-none-any.whl"
+    wheel = out_dir / f"energy_node_ha_{port.domain}-{version or port_version(ha, port)}-py3-none-any.whl"
     wheel.write_bytes(b"port wheel")
     return wheel
 
@@ -274,17 +274,18 @@ def test_components_marks_curated(tmp_path, monkeypatch):
     ]
 
 
-def test_expert_rejects_after_dependency_outside_allowlist(tmp_path):
+def test_expert_after_dependencies_are_optional(tmp_path):
     root = make_root(tmp_path / "root")
     report = run_expert(
         tmp_path,
         root,
-        {"domain": "nina", "name": "Nina", "after_dependencies": ["bluetooth"], "requirements": []},
+        {"domain": "nina", "name": "Nina", "after_dependencies": ["ha_washdata", "zone"], "requirements": []},
     )
 
-    assert report["status"] == "rejected"
-    assert report["reason"] == "DEPENDENCIES"
-    assert "bluetooth" in report["detail"]
+    assert report["status"] == "ok", report
+    assert report["warnings"] == [
+        "OPTIONAL_DEPENDENCIES: ha_washdata is not available on the node, the integration runs without it"
+    ]
 
 
 def test_expert_allows_allowlisted_dependencies(tmp_path):

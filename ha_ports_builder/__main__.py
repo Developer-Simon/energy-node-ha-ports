@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 import tempfile
 from pathlib import Path
 
-from ha_ports_builder import expert
+from ha_ports_builder import expert, hacs
 from ha_ports_builder.catalog import CatalogEntry, make_catalog, write_catalog
 from ha_ports_builder.config import (
     ConfigError,
@@ -222,6 +223,26 @@ def _cmd_expert(args: argparse.Namespace) -> int:
     return expert.STATUS_EXIT[report["status"]]
 
 
+def _cmd_hacs(args: argparse.Namespace) -> int:
+    report_path = Path(args.report)
+    report = hacs.run(
+        args.repo,
+        root=Path(args.root),
+        arch=args.arch,
+        out=Path(args.out),
+        ref=args.ref,
+        domain=args.domain,
+        cache=Path(args.cache) if args.cache else None,
+        listed=args.listed,
+        token=os.environ.get("GITHUB_TOKEN") or None,
+    )
+    report_path.parent.mkdir(parents=True, exist_ok=True)
+    report_path.write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    reason = f" {report['reason']}" if report["reason"] else ""
+    print(f"{report['status']}: {report['domain'] or args.repo}{reason}")
+    return expert.STATUS_EXIT[report["status"]]
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="ha_ports_builder")
     parser.add_argument(
@@ -260,6 +281,22 @@ def main(argv: list[str] | None = None) -> int:
     expert_cmd.add_argument("--report", required=True, help="JSON report file, always written")
     expert_cmd.add_argument("--cache", help="cache directory for pip downloads")
     expert_cmd.add_argument("--no-pretest", action="store_true", help="skip the static smoke test")
+    hacs_cmd = commands.add_parser(
+        "hacs", help="build one HACS custom integration as an unsigned local port, never run here"
+    )
+    hacs_cmd.add_argument("repo", help="GitHub repository, owner/name or its URL")
+    hacs_cmd.add_argument("--arch", required=True, choices=expert.ARCHES)
+    hacs_cmd.add_argument("--out", required=True, help="directory the port is written to")
+    hacs_cmd.add_argument("--report", required=True, help="JSON report file, always written")
+    hacs_cmd.add_argument("--ref", help="tag or commit to build instead of the latest release")
+    hacs_cmd.add_argument("--domain", help="domain to build when the repository holds several")
+    hacs_cmd.add_argument("--cache", help="cache directory for pip downloads")
+    listing = hacs_cmd.add_mutually_exclusive_group()
+    listing.add_argument("--listed", dest="listed", action="store_true",
+                         help="the repository is in the HACS default list")
+    listing.add_argument("--not-listed", dest="listed", action="store_false",
+                         help="the repository is not in the HACS default list (default)")
+    hacs_cmd.set_defaults(listed=False)
     args = parser.parse_args(argv)
     if args.root is None:
         args.root = "." if (Path(".") / "ha.json").is_file() else str(DATA_DIR)
@@ -269,6 +306,8 @@ def main(argv: list[str] | None = None) -> int:
         return _cmd_components(args)
     if args.command == "expert":
         return _cmd_expert(args)
+    if args.command == "hacs":
+        return _cmd_hacs(args)
     if args.all and args.domains:
         print("error: use either --all or domain names, not both", file=sys.stderr)
         return 2

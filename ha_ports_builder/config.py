@@ -20,6 +20,9 @@ class Rules:
     drop_files: tuple[str, ...]
     stubs: dict[str, str]
     header: str
+    import_module: bool
+    self_import: str
+    header_hacs: str
 
 
 @dataclass(frozen=True)
@@ -103,6 +106,9 @@ def load_rules(path: Path) -> Rules:
         drop_files=_str_list(data, path, "drop_files"),
         stubs=dict(stubs),
         header=_field(data, path, "header", str),
+        import_module=_field(data, path, "import_module", bool),
+        self_import=_field(data, path, "self_import", str),
+        header_hacs=_field(data, path, "header_hacs", str),
     )
 
 

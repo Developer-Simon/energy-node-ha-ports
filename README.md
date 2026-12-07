@@ -48,7 +48,7 @@ The release job signs with the secret `PORTS_SIGNING_KEY` and verifies the resul
 
 Report reason codes:
 
-- `rejected`: `CURATED` (shipped by the release), `UNKNOWN_DOMAIN`, `HARDWARE_DISCOVERY` (bluetooth or usb keys), `UNSUPPORTED_TYPE` (integration type hardware or system), `DEPENDENCIES` (a dependency outside `http`, `network`, `zone`), `NO_CODE` (the component has no Python files)
+- `rejected`: `CURATED` (shipped by the release), `UNKNOWN_DOMAIN`, `HARDWARE_DISCOVERY` (bluetooth or usb keys), `UNSUPPORTED_TYPE` (integration type hardware or system), `DEPENDENCIES` (a hard dependency outside `http`, `network`, `zone`, entries in `after_dependencies` only give a warning), `NO_CODE` (the component has no Python files)
 - `failed`: `FETCH` (component could not be read), `CONFIG`, `REWRITE`, `MISSING_NAMES`, `NO_WHEEL <package>`, `DOWNLOAD`, `BUILD`, `PRETEST`, `INTERNAL` (unexpected error).
 
 Every `failed` and `rejected` report carries a prefilled `issue_url`, except `CURATED` and `UNKNOWN_DOMAIN`. The draft holds the reason and detail, never device data.
@@ -56,6 +56,23 @@ Every `failed` and `rejected` report carries a prefilled `issue_url`, except `CU
 An `ok` report also carries `devices_hint`: the config entry keys the integration reads from its code (key, where, required, default, secret, label, description), plus warnings `dynamic_access` or `truncated`. The builder scans the unwritten component with `ast` only and never runs it. The same data is written as `devices_hint.json` next to `port.json`, for viewing only. The installer copies just `port.json` and the wheels. `devices_hint` is `null` for `failed` and `rejected` reports.
 
 The static smoke test needs the compatibility layer `energy_node_common` with its `paho-mqtt` dependency importable in the builder environment.
+
+## HACS custom integrations
+
+`python -m ha_ports_builder hacs <owner/name or URL> --arch arm64|amd64 --out DIR --report FILE [--ref REF] [--domain D] [--cache DIR] [--listed|--not-listed]` builds one GitHub repository of a HACS custom integration as an unsigned, local port. It takes the latest release, or the default branch when there is none, and reads the token from `GITHUB_TOKEN` when it is set. The token is never written to the report or the port.
+
+The repository is untrusted. Its code is never imported or run on the machine that builds it. The static smoke test does not run for HACS ports. The real check runs later, sandboxed, on the node. pip only downloads finished wheels, and requirements must be plain names with an optional version. URLs, paths and options are rejected with `REQUIREMENTS`.
+
+The report has the same shape as the expert report, plus a `source` object with the repository, commit, release, archive hash and license. `pretest` is always `skipped`. Exit code 0 means `ok`, 1 `failed`, 2 `rejected`.
+
+Report reason codes beyond the expert ones:
+
+- `rejected`: `MULTIPLE_DOMAINS` (with a `domains` list, rerun with `--domain`), `REQUIREMENTS`
+- `failed`: `GITHUB_RATE_LIMIT` (the detail names the reset time), `GITHUB_NOT_FOUND`, `ARCHIVE_UNSAFE`, `NO_COMPONENT`, `DOMAIN_MISMATCH`
+
+Warnings: `HA_NEWER`, `SHADOWS_CURATED`, `NO_RELEASE`, `NO_LICENSE`, `NOT_LISTED`, and the push warning of the expert mode.
+
+Only layer failures (`REWRITE`, `MISSING_NAMES`, `NO_WHEEL`, `BUILD`) get an `issue_url`. It points to this repository with the label `hacs`, never to the author of the integration.
 
 ## Staying current
 
