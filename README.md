@@ -44,7 +44,7 @@ The release job signs with the secret `PORTS_SIGNING_KEY` and verifies the resul
 
 ## Expert mode
 
-`python -m ha_ports_builder components [--json]` lists every domain of the pinned Home Assistant wheel and marks the curated ones. `python -m ha_ports_builder expert <domain> --arch arm64|amd64 --out DIR --report FILE` builds one integration as an unsigned port into DIR and always writes the JSON report to FILE. Expert ports are never signed or published in the catalog. Exit code 0 means `ok`, 1 `failed`, 2 `rejected`.
+`python -m ha_ports_builder components [--json]` lists every domain of the pinned Home Assistant wheel and marks the curated ones. `python -m ha_ports_builder expert <domain> --arch arm64|amd64 --out DIR --report FILE` builds one integration as an unsigned port into DIR and always writes the JSON report to FILE. Expert ports are never signed or published in the catalog. Exit code 0 means `ok`, 1 `failed`, 2 `rejected`. The form defaults of the integration's `config_flow.py` prefill the hint defaults of each entry key, read statically without running the code, and secret keys never get a value.
 
 Report reason codes:
 

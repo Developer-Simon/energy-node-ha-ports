@@ -258,3 +258,221 @@ def test_apply_labels_section_key_uses_section_name(tmp_path):
     labelled = apply_labels(keys, strings)
     assert labelled[0].label == "Filters"
     assert labelled[0].description == "Which filters to use"
+
+
+NINA_CONST = """
+    CONF_FILTERS = "filters"
+    CONF_HEADLINE_FILTER = "headline_filter"
+    CONF_AREA_FILTER = "area_filter"
+    CONF_MESSAGE_SLOTS = "message_slots"
+    NO_MATCH_REGEX: str = "/(?!)/"
+    ALL_MATCH_REGEX: str = ".*"
+"""
+
+NINA_FLOW = """
+    import voluptuous as vol
+    from homeassistant.data_entry_flow import section
+    from homeassistant.helpers import config_validation as cv
+    from .const import (
+        ALL_MATCH_REGEX,
+        CONF_AREA_FILTER,
+        CONF_FILTERS,
+        CONF_HEADLINE_FILTER,
+        CONF_MESSAGE_SLOTS,
+        NO_MATCH_REGEX,
+    )
+
+    def create_schema(regions):
+        schema_dict = {
+            **{vol.Optional(region): cv.multi_select(regions[region]) for region in regions},
+            vol.Required(CONF_MESSAGE_SLOTS, default=5): vol.All(int, vol.Range(min=1, max=20)),
+            vol.Required(CONF_FILTERS): section(
+                vol.Schema({
+                    vol.Optional(CONF_HEADLINE_FILTER): cv.string,
+                    vol.Optional(CONF_AREA_FILTER): cv.string,
+                })
+            ),
+        }
+        return vol.Schema(schema_dict)
+
+    class Flow:
+        async def async_step_user(self, user_input=None):
+            default_filters = {CONF_FILTERS: {CONF_HEADLINE_FILTER: NO_MATCH_REGEX, CONF_AREA_FILTER: ALL_MATCH_REGEX}}
+            return self.add_suggested_values_to_schema(create_schema(self.regions), default_filters)
+"""
+
+NINA_INIT = """
+    def setup(entry):
+        return (
+            entry.data["message_slots"],
+            entry.data["filters"],
+            entry.data.get("regions"),
+        )
+"""
+
+
+def test_flow_defaults_from_nina_example(tmp_path):
+    root = _component(tmp_path, {
+        "const.py": NINA_CONST,
+        "config_flow.py": NINA_FLOW,
+        "__init__.py": NINA_INIT,
+    })
+    found = _by_key(scan_entry_keys(root)[0])
+    assert found[("data", "message_slots")].default == 5
+    assert found[("data", "filters")].default == {
+        "headline_filter": "/(?!)/", "area_filter": ".*",
+    }
+    assert found[("data", "regions")].default is None
+
+
+def test_flow_default_literal_and_const_name(tmp_path):
+    root = _component(tmp_path, {
+        "const.py": "DEFAULT_INTERVAL = 30\n",
+        "config_flow.py": """
+            import voluptuous as vol
+            from .const import DEFAULT_INTERVAL
+
+            def schema():
+                return vol.Schema({
+                    vol.Required("interval", default=DEFAULT_INTERVAL): int,
+                    vol.Optional("label", default="hello"): str,
+                })
+        """,
+        "__init__.py": """
+            def setup(entry):
+                return entry.data["interval"], entry.data["label"]
+        """,
+    })
+    found = _by_key(scan_entry_keys(root)[0])
+    assert found[("data", "interval")].default == 30
+    assert found[("data", "label")].default == "hello"
+
+
+def test_flow_suggested_value_in_description_wins_over_default(tmp_path):
+    root = _component(tmp_path, {
+        "config_flow.py": """
+            import voluptuous as vol
+
+            def schema():
+                return vol.Schema({
+                    vol.Optional("host", default="old", description={"suggested_value": "new"}): str,
+                    vol.Optional("port", description={"suggested_value": 8080}): int,
+                })
+        """,
+        "__init__.py": """
+            def setup(entry):
+                return entry.data["host"], entry.data["port"]
+        """,
+    })
+    found = _by_key(scan_entry_keys(root)[0])
+    assert found[("data", "host")].default == "new"
+    assert found[("data", "port")].default == 8080
+
+
+def test_flow_secret_key_keeps_none(tmp_path):
+    root = _component(tmp_path, {
+        "config_flow.py": """
+            import voluptuous as vol
+
+            def schema():
+                return vol.Schema({vol.Required("api_key", default="abc"): str})
+        """,
+        "__init__.py": """
+            def setup(entry):
+                return entry.data["api_key"]
+        """,
+    })
+    found = _by_key(scan_entry_keys(root)[0])
+    assert found[("data", "api_key")].secret is True
+    assert found[("data", "api_key")].default is None
+
+
+def test_flow_secret_sub_key_keeps_none(tmp_path):
+    root = _component(tmp_path, {
+        "config_flow.py": """
+            import voluptuous as vol
+            from homeassistant.data_entry_flow import section
+
+            def schema():
+                return vol.Schema({
+                    vol.Required("account"): section(vol.Schema({
+                        vol.Optional("user", default="bob"): str,
+                        vol.Optional("password", default="pw"): str,
+                    })),
+                })
+        """,
+        "__init__.py": """
+            def setup(entry):
+                return entry.data["account"]
+        """,
+    })
+    found = _by_key(scan_entry_keys(root)[0])
+    assert found[("data", "account")].default == {"user": "bob", "password": None}
+
+
+def test_flow_form_field_that_is_not_an_entry_key_adds_nothing(tmp_path):
+    root = _component(tmp_path, {
+        "config_flow.py": """
+            import voluptuous as vol
+
+            def schema():
+                return vol.Schema({vol.Required("extra", default=1): int})
+        """,
+        "__init__.py": """
+            def setup(entry):
+                return entry.data["host"]
+        """,
+    })
+    keys, _ = scan_entry_keys(root)
+    assert [(k.where, k.key, k.default) for k in keys] == [("data", "host", None)]
+
+
+def test_flow_broken_config_flow_keeps_keys(tmp_path):
+    root = _component(tmp_path, {
+        "config_flow.py": "def broken(:\n",
+        "__init__.py": """
+            def setup(entry):
+                return entry.data.get("port", 80)
+        """,
+    })
+    keys, _ = scan_entry_keys(root)
+    assert [(k.where, k.key, k.default) for k in keys] == [("data", "port", 80)]
+
+
+def test_flow_unresolvable_suggested_dict_is_ignored(tmp_path):
+    root = _component(tmp_path, {
+        "config_flow.py": """
+            import voluptuous as vol
+
+            class Flow:
+                async def async_step_user(self, user_input=None):
+                    return self.add_suggested_values_to_schema(
+                        vol.Schema({vol.Optional("port"): int}), self.data,
+                    )
+        """,
+        "__init__.py": """
+            def setup(entry):
+                return entry.data["port"]
+        """,
+    })
+    found = _by_key(scan_entry_keys(root)[0])
+    assert found[("data", "port")].default is None
+
+
+def test_flow_suggested_dict_drops_secret_entries(tmp_path):
+    root = _component(tmp_path, {
+        "config_flow.py": """
+            import voluptuous as vol
+
+            class Flow:
+                async def async_step_user(self, user_input=None):
+                    suggested = {"settings": {"token": "abc", "mode": "fast", "extra": self.data}}
+                    return self.add_suggested_values_to_schema(vol.Schema({}), suggested)
+        """,
+        "__init__.py": """
+            def setup(entry):
+                return entry.options.get("settings")
+        """,
+    })
+    found = _by_key(scan_entry_keys(root)[0])
+    assert found[("options", "settings")].default == {"mode": "fast"}
