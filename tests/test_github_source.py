@@ -281,3 +281,88 @@ def test_fetch_domain_mismatch(tmp_path):
         fetch(src, dest, opener=FakeOpener({TAR_URL: tar}))
     assert info.value.code == "DOMAIN_MISMATCH"
     assert not dest.exists() or list(dest.iterdir()) == []
+
+
+def test_fetch_archive_download_size_limit(tmp_path, monkeypatch):
+    from ha_ports_builder import github_source
+
+    tar = tar_bytes(in_top({
+        "hacs.json": json_bytes({"content_in_root": True}),
+        "manifest.json": MANIFEST,
+    }))
+    monkeypatch.setattr(github_source, "MAX_DOWNLOAD_BYTES", len(tar) - 1)
+    src = Source(repo="o/n", ref=None, commit=SHA, release=False, license=None)
+    dest = tmp_path / "out"
+    with pytest.raises(SourceError) as info:
+        fetch(src, dest, opener=FakeOpener({TAR_URL: tar}))
+    assert info.value.code == "ARCHIVE_UNSAFE"
+    assert list(dest.iterdir()) == []
+
+
+def test_fetch_member_count_limit(tmp_path, monkeypatch):
+    from ha_ports_builder import github_source
+
+    monkeypatch.setattr(github_source, "MAX_MEMBERS", 2)
+    tar = tar_bytes(in_top({
+        "hacs.json": json_bytes({"content_in_root": True}),
+        "manifest.json": MANIFEST,
+        "__init__.py": b"x = 1\n",
+    }))
+    src = Source(repo="o/n", ref=None, commit=SHA, release=False, license=None)
+    with pytest.raises(SourceError) as info:
+        fetch(src, tmp_path / "out", opener=FakeOpener({TAR_URL: tar}))
+    assert info.value.code == "ARCHIVE_UNSAFE"
+
+
+def test_fetch_extracted_size_limit_tar(tmp_path, monkeypatch):
+    from ha_ports_builder import github_source
+
+    monkeypatch.setattr(github_source, "MAX_EXTRACTED_BYTES", 100)
+    tar = tar_bytes(in_top({
+        "hacs.json": json_bytes({"content_in_root": True}),
+        "manifest.json": MANIFEST,
+        "__init__.py": b"x" * 200,
+    }))
+    src = Source(repo="o/n", ref=None, commit=SHA, release=False, license=None)
+    with pytest.raises(SourceError) as info:
+        fetch(src, tmp_path / "out", opener=FakeOpener({TAR_URL: tar}))
+    assert info.value.code == "ARCHIVE_UNSAFE"
+
+
+def test_fetch_extracted_size_limit_zip(tmp_path, monkeypatch):
+    from ha_ports_builder import github_source
+
+    monkeypatch.setattr(github_source, "MAX_EXTRACTED_BYTES", 100)
+    tar = tar_bytes(in_top({
+        "hacs.json": json_bytes({"zip_release": True, "filename": "demo.zip"}),
+        "custom_components/demo/manifest.json": MANIFEST,
+    }))
+    asset = zip_bytes({"manifest.json": MANIFEST, "__init__.py": b"x" * 200})
+    src = Source(repo="o/n", ref=TAG, commit=SHA, release=True, license="MIT")
+    with pytest.raises(SourceError) as info:
+        fetch(src, tmp_path / "out", opener=FakeOpener({TAR_URL: tar, ZIP_URL: asset}))
+    assert info.value.code == "ARCHIVE_UNSAFE"
+
+
+def test_fetch_rejects_backslash_name(tmp_path):
+    tar = tar_bytes({
+        f"{TOP}/hacs.json": b"{}",
+        f"{TOP}/custom_components/demo/manifest.json": MANIFEST,
+        f"{TOP}\\evil.py": b"print(1)\n",
+    })
+    src = Source(repo="o/n", ref=None, commit=SHA, release=False, license=None)
+    with pytest.raises(SourceError) as info:
+        fetch(src, tmp_path / "out", opener=FakeOpener({TAR_URL: tar}))
+    assert info.value.code == "ARCHIVE_UNSAFE"
+
+
+def test_fetch_quotes_release_asset_name(tmp_path):
+    tar = tar_bytes(in_top({
+        "hacs.json": json_bytes({"zip_release": True, "filename": "demo file.zip"}),
+        "custom_components/demo/manifest.json": MANIFEST,
+    }))
+    asset = zip_bytes({"manifest.json": MANIFEST, "__init__.py": b"x = 1\n"})
+    quoted_url = f"https://github.com/o/n/releases/download/{TAG}/demo%20file.zip"
+    src = Source(repo="o/n", ref=TAG, commit=SHA, release=True, license="MIT")
+    path, _ = fetch(src, tmp_path / "out", opener=FakeOpener({TAR_URL: tar, quoted_url: asset}))
+    assert (path / "__init__.py").exists()

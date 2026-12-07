@@ -2,6 +2,8 @@ import ast
 import json
 from pathlib import Path
 
+import pytest
+
 from ha_ports_builder.config import Rules
 from ha_ports_builder.rewrite import apply_rules
 
@@ -269,3 +271,57 @@ def test_core_ports_unchanged(tmp_path):
     )
     assert (dst / "__init__.py").read_text(encoding="utf-8") == expected
     assert report.problems == []
+
+
+@pytest.mark.parametrize(
+    "key, bad",
+    [("repo", "owner/na\nme"), ("commit", "a" * 39 + "\r"), ("license", "MIT ")],
+)
+def test_header_value_with_unprintable_char_is_invalid(tmp_path, key, bad):
+    source = dict(HACS_SOURCE, **{key: bad})
+    text, report = rewrite_text(tmp_path, "x = 1\n", source=source)
+    header = text.splitlines()[0]
+    assert "\n" not in header and "\r" not in header and " " not in header
+    assert header.count("invalid") == 1
+    assert text.splitlines()[1] == "x = 1"
+    assert any(f"header value {key} is not printable" in p for p in report.problems)
+
+
+def test_file_name_with_newline_is_invalid_in_header(tmp_path):
+    src = tmp_path / "src"
+    src.mkdir()
+    (src / "bad\nname.py").write_text("x = 1\n", encoding="utf-8")
+    dst = tmp_path / "dst"
+    report = apply_rules(
+        src, dst, make_rules(future=False),
+        ha_version=HA_VERSION, domain="demo", source=HACS_SOURCE,
+    )
+    target = dst / "bad\nname.py"
+    text = target.read_text(encoding="utf-8")
+    assert text.splitlines()[0].endswith("custom_components/demo/invalid. License: MIT. Modified locally by energy-node-ha-ports, not redistributed.")
+    assert text.splitlines()[1] == "x = 1"
+    assert any("header value file is not printable" in p for p in report.problems)
+
+
+def test_import_as_keeps_trailing_comment(tmp_path):
+    text, report = rewrite_text(
+        tmp_path, "import homeassistant.x.y as z  # noqa\n"
+    )
+    assert text.splitlines()[1] == "import energy_node_common.ha.x.y as z  # noqa"
+    assert report.problems == []
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "import homeassistant.x, os",
+        "import os, homeassistant.x",
+        "import homeassistant.x; y = 1",
+        "import custom_components.demo.x as z; y = 1",
+        "import custom_components.other as z",
+    ],
+)
+def test_unsupported_import_variants_are_problems(tmp_path, line):
+    text, report = rewrite_text(tmp_path, line + "\n")
+    assert report.problems == [f"mod.py:1: unsupported import form: {line}"]
+    assert text.splitlines()[1] == line

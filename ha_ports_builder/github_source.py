@@ -35,6 +35,10 @@ _REPO_RE = re.compile(
 _DOMAIN_RE = re.compile(r"^[a-z0-9_]+$")
 _DRIVE_RE = re.compile(r"^[A-Za-z]:")
 
+MAX_DOWNLOAD_BYTES = 64 * 1024 * 1024
+MAX_EXTRACTED_BYTES = 256 * 1024 * 1024
+MAX_MEMBERS = 20000
+
 
 class SourceError(Exception):
     """A GitHub source could not be resolved, fetched or unpacked safely."""
@@ -87,15 +91,23 @@ def _rate_limit_error(exc: urllib.error.HTTPError) -> SourceError | None:
     return SourceError("GITHUB_RATE_LIMIT", f"GitHub rate limit reached, resets at {when}")
 
 
-def _get(url, opener, headers=None, missing_ok=False) -> bytes | None:
-    """Return the body of a GET request. A 404 returns None when missing_ok is set."""
+def _get(url, opener, headers=None, missing_ok=False, limit=None) -> bytes | None:
+    """Return the body of a GET request. A 404 returns None when missing_ok is set.
+
+    With limit set, a body larger than limit bytes is ARCHIVE_UNSAFE.
+    """
     try:
         if headers is None:
             response = opener(url)
         else:
             response = opener(url, headers=headers)
         with response as resp:
-            return resp.read()
+            if limit is None:
+                return resp.read()
+            body = resp.read(limit + 1)
+        if len(body) > limit:
+            raise SourceError("ARCHIVE_UNSAFE", f"download from {url} is larger than {limit} bytes")
+        return body
     except urllib.error.HTTPError as exc:
         limited = _rate_limit_error(exc)
         if limited is not None:
@@ -171,8 +183,23 @@ def resolve(repo: str, ref: str | None, opener=_urlopen, token: str | None = Non
 
 def _check_name(name: str) -> None:
     path = PurePosixPath(name)
-    if name.startswith("/") or path.is_absolute() or _DRIVE_RE.match(name) or ".." in path.parts:
+    if (
+        name.startswith("/")
+        or "\\" in name
+        or path.is_absolute()
+        or _DRIVE_RE.match(name)
+        or ".." in path.parts
+    ):
         raise SourceError("ARCHIVE_UNSAFE", f"unsafe path in archive: {name}")
+
+
+def _check_limits(count: int, total: int) -> None:
+    if count > MAX_MEMBERS:
+        raise SourceError("ARCHIVE_UNSAFE", f"archive has more than {MAX_MEMBERS} members")
+    if total > MAX_EXTRACTED_BYTES:
+        raise SourceError(
+            "ARCHIVE_UNSAFE", f"archive unpacks to more than {MAX_EXTRACTED_BYTES} bytes"
+        )
 
 
 def _extract_tar(data: bytes, out: Path) -> Path:
@@ -186,6 +213,7 @@ def _extract_tar(data: bytes, out: Path) -> Path:
             members = tar.getmembers()
         except (tarfile.TarError, OSError, EOFError, zlib.error) as exc:
             raise SourceError("FETCH", f"archive is damaged: {exc}") from None
+        _check_limits(len(members), sum(max(m.size, 0) for m in members))
         tops = set()
         for member in members:
             _check_name(member.name)
@@ -217,6 +245,7 @@ def _extract_zip(data: bytes, out: Path) -> Path:
     with zf:
         try:
             infos = zf.infolist()
+            _check_limits(len(infos), sum(info.file_size for info in infos))
             for info in infos:
                 _check_name(info.filename)
                 if stat.S_ISLNK(info.external_attr >> 16):
@@ -296,7 +325,11 @@ def fetch(source: Source, dest, domain: str | None = None, opener=_urlopen) -> t
     dest.mkdir(parents=True, exist_ok=True)
     stage = Path(tempfile.mkdtemp(prefix=".stage-", dir=dest))
     try:
-        tar_data = _get(f"{CODELOAD}/{source.repo}/tar.gz/{source.commit}", opener)
+        tar_data = _get(
+            f"{CODELOAD}/{source.repo}/tar.gz/{source.commit}",
+            opener,
+            limit=MAX_DOWNLOAD_BYTES,
+        )
         root = _extract_tar(tar_data, stage / "tar")
         hacs = _read_hacs(root)
         source.hacs = hacs
@@ -308,9 +341,10 @@ def fetch(source: Source, dest, domain: str | None = None, opener=_urlopen) -> t
             filename = _asset_name(hacs.get("filename"))
             url = (
                 f"{GITHUB}/{source.repo}/releases/download/"
-                f"{urllib.parse.quote(source.ref, safe='')}/{filename}"
+                f"{urllib.parse.quote(source.ref, safe='')}/"
+                f"{urllib.parse.quote(filename, safe='')}"
             )
-            zip_data = _get(url, opener)
+            zip_data = _get(url, opener, limit=MAX_DOWNLOAD_BYTES)
             component_root = _extract_zip(zip_data, stage / "zip")
             archive_sha = _sha256(zip_data)
             manifest = _read_manifest(component_root)

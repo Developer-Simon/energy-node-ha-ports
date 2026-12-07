@@ -16,6 +16,7 @@ FUTURE_LINE = "from __future__ import annotations"
 SELF_TARGET = "energy_node_ha_{domain}"
 _FROM_RE = re.compile(r"from ([\w.]+) import (.*)")
 _IMPORT_RE = re.compile(r"import ([\w.]+)(?: as (\w+))?")
+_IMPORT_OR_FROM_RE = re.compile(r"(?:import|from)\s")
 
 
 @dataclass
@@ -69,19 +70,42 @@ def _rewrite_line(
             return line
         return f"{indent}from {target} import {names}{ending}"
 
-    match = _IMPORT_RE.fullmatch(body)
+    code, comment = _split_comment(body)
+    match = _IMPORT_RE.fullmatch(code)
     if match:
         module, alias = match.groups()
         found = _target_module(module, rules, domain)
-        if found is None:
+        if found is not None:
+            target, from_ha = found
+            if alias is not None and not (from_ha and not rules.import_module):
+                return f"{indent}import {target} as {alias}{comment}{ending}"
+        elif not _is_own_root(module, rules):
             return line
-        target, from_ha = found
-        if alias is None or (from_ha and not rules.import_module):
-            report.problems.append(f"{rel}:{number}: unsupported import form: {body}")
-            return line
-        return f"{indent}import {target} as {alias}{ending}"
+        report.problems.append(f"{rel}:{number}: unsupported import form: {body}")
+        return line
 
+    if _IMPORT_OR_FROM_RE.match(body) and _ha_name_re(rules).search(code):
+        report.problems.append(f"{rel}:{number}: unsupported import form: {body}")
     return line
+
+
+def _split_comment(body: str) -> tuple[str, str]:
+    """Split an import line into its code and trailing comment (imports hold no strings)."""
+    if "#" not in body:
+        return body, ""
+    code = body[: body.index("#")].rstrip()
+    return code, body[len(code) :]
+
+
+def _is_own_root(module: str, rules: Rules) -> bool:
+    root = rules.self_import.split(".")[0]
+    return module == root or module.startswith(root + ".")
+
+
+def _ha_name_re(rules: Rules) -> re.Pattern[str]:
+    names = [rules.import_from.rstrip("."), rules.self_import.split(".")[0]]
+    alternatives = "|".join(re.escape(name) for name in names)
+    return re.compile(rf"(?<![\w.])(?:{alternatives})(?=[.\s,;]|$)")
 
 
 def _rewrite_imports(
@@ -109,6 +133,14 @@ def _insert_future(text: str) -> str:
     insert = f"\n{FUTURE_LINE}\n" if at else f"{FUTURE_LINE}\n\n"
     lines.insert(at, insert)
     return "".join(lines)
+
+
+def _header_value(key: str, value: str, rel: str, report: RewriteReport) -> str:
+    """Return a value for the header comment, or the literal invalid when it is not printable."""
+    if value.isprintable():
+        return value
+    report.problems.append(f"{rel}: header value {key} is not printable")
+    return "invalid"
 
 
 def apply_rules(
@@ -171,15 +203,19 @@ def apply_rules(
                     )
             if is_hacs:
                 header = rules.header_hacs.format(
-                    repo=source["repo"],
-                    commit=source["commit"],
+                    repo=_header_value("repo", source["repo"], rel, report),
+                    commit=_header_value("commit", source["commit"], rel, report),
                     domain=domain,
-                    file=rel,
-                    license=source.get("license") or "none",
+                    file=_header_value("file", rel, rel, report),
+                    license=_header_value(
+                        "license", source.get("license") or "none", rel, report
+                    ),
                 )
             else:
                 header = rules.header.format(
-                    ha_version=ha_version, domain=domain, file=rel
+                    ha_version=ha_version,
+                    domain=domain,
+                    file=_header_value("file", rel, rel, report),
                 )
             text = header + "\n" + text
             target.write_text(text, encoding="utf-8")
