@@ -16,6 +16,9 @@ MAX_KEYS = 40
 _SECRET_MARKERS = ("password", "token", "api_key", "secret")
 _ENTRY_NAMES = frozenset({"entry", "config_entry"})
 _ENTRY_ATTRS = frozenset({"data", "options"})
+# Functions that read legacy keys to migrate old entries. Their bodies are
+# not part of the current config entry format, so they are skipped.
+_MIGRATION_PREFIXES = ("async_migrate", "_async_migrate", "migrate", "_migrate")
 _KNOWN_CONF = {
     "CONF_HOST": "host",
     "CONF_API_KEY": "api_key",
@@ -46,14 +49,19 @@ class EntryKey:
 def _string_constants(tree: ast.Module) -> dict[str, str]:
     out: dict[str, str] = {}
     for node in tree.body:
+        if isinstance(node, ast.Assign) and len(node.targets) == 1:
+            target: ast.expr | None = node.targets[0]
+        elif isinstance(node, ast.AnnAssign):
+            target = node.target
+        else:
+            continue
+        value = node.value
         if (
-            isinstance(node, ast.Assign)
-            and len(node.targets) == 1
-            and isinstance(node.targets[0], ast.Name)
-            and isinstance(node.value, ast.Constant)
-            and isinstance(node.value.value, str)
+            isinstance(target, ast.Name)
+            and isinstance(value, ast.Constant)
+            and isinstance(value.value, str)
         ):
-            out[node.targets[0].id] = node.value.value
+            out[target.id] = value.value
     return out
 
 
@@ -154,6 +162,14 @@ class _Scanner(ast.NodeVisitor):
             if kw.arg is None and self._where(kw.value) is not None:
                 self.dynamic = True
         self.generic_visit(node)
+
+    def _visit_function(self, node: ast.FunctionDef | ast.AsyncFunctionDef) -> None:
+        if node.name.startswith(_MIGRATION_PREFIXES):
+            return
+        self.generic_visit(node)
+
+    visit_FunctionDef = _visit_function
+    visit_AsyncFunctionDef = _visit_function
 
     def visit_Dict(self, node: ast.Dict) -> None:
         for key, value in zip(node.keys, node.values):

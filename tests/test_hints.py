@@ -208,3 +208,37 @@ def test_load_strings_fallback_and_broken_json(tmp_path):
     broken = _component(tmp_path / "b", {"translations/en.json": "{nope"})
     assert load_strings(broken) == {}
     assert load_strings(tmp_path / "missing") == {}
+
+
+def test_scan_resolves_annotated_constants(tmp_path):
+    root = _component(tmp_path, {
+        "const.py": 'CONF_REGIONS: str = "regions"\n',
+        "config_flow.py": """
+            from .const import CONF_REGIONS
+            def step(entry):
+                return entry.data[CONF_REGIONS]
+        """,
+    })
+    keys, warnings = scan_entry_keys(root)
+    assert warnings == []
+    assert [(k.where, k.key) for k in keys] == [("data", "regions")]
+
+
+def test_scan_ignores_migration_code(tmp_path):
+    root = _component(tmp_path, {
+        "__init__.py": """
+            async def async_migrate_entry(hass, entry):
+                old = entry.data[CONF_HEADLINE_FILTER]
+                corona = entry.data.get(CONF_FILTER_CORONA, None)
+                return {**entry.data, "x": old, "y": corona}
+
+            def _migrate(entry):
+                return entry.options[LEGACY]
+
+            def setup(entry):
+                return entry.data["host"]
+        """,
+    })
+    keys, warnings = scan_entry_keys(root)
+    assert [(k.where, k.key) for k in keys] == [("data", "host")]
+    assert warnings == []
