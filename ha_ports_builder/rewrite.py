@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ast
 import os
+import re
 import shutil
 import sys
 from dataclasses import dataclass, field
@@ -12,6 +13,9 @@ from pathlib import Path
 from ha_ports_builder.config import Rules
 
 FUTURE_LINE = "from __future__ import annotations"
+SELF_TARGET = "energy_node_ha_{domain}"
+_FROM_RE = re.compile(r"from ([\w.]+) import (.*)")
+_IMPORT_RE = re.compile(r"import ([\w.]+)(?: as (\w+))?")
 
 
 @dataclass
@@ -33,26 +37,59 @@ def _stub_for(rel: str, stubs: dict[str, str]) -> str | None:
     return stubs.get(rel.rsplit("/", 1)[-1])
 
 
+def _target_module(module: str, rules: Rules, domain: str) -> tuple[str, bool] | None:
+    """Return the rewritten module name and whether it came from Home Assistant."""
+    ha = rules.import_from.rstrip(".")
+    if module == ha or module.startswith(ha + "."):
+        return rules.import_to.rstrip(".") + module[len(ha) :], True
+    own = rules.self_import.format(domain=domain)
+    if module == own or module.startswith(own + "."):
+        return SELF_TARGET.format(domain=domain) + module[len(own) :], False
+    return None
+
+
+def _rewrite_line(
+    rel: str, number: int, line: str, rules: Rules, domain: str, report: RewriteReport
+) -> str:
+    stripped = line.lstrip()
+    indent = line[: len(line) - len(stripped)]
+    body = stripped.rstrip("\r\n")
+    ending = stripped[len(body) :]
+    ha = rules.import_from.rstrip(".")
+
+    match = _FROM_RE.fullmatch(body)
+    if match:
+        module, names = match.groups()
+        found = _target_module(module, rules, domain)
+        if found is None:
+            return line
+        target, from_ha = found
+        if from_ha and module == ha and not rules.import_module:
+            report.problems.append(f"{rel}:{number}: unsupported import form: {body}")
+            return line
+        return f"{indent}from {target} import {names}{ending}"
+
+    match = _IMPORT_RE.fullmatch(body)
+    if match:
+        module, alias = match.groups()
+        found = _target_module(module, rules, domain)
+        if found is None:
+            return line
+        target, from_ha = found
+        if alias is None or (from_ha and not rules.import_module):
+            report.problems.append(f"{rel}:{number}: unsupported import form: {body}")
+            return line
+        return f"{indent}import {target} as {alias}{ending}"
+
+    return line
+
+
 def _rewrite_imports(
-    rel: str, text: str, rules: Rules, report: RewriteReport
+    rel: str, text: str, rules: Rules, domain: str, report: RewriteReport
 ) -> str:
     out = []
     for number, line in enumerate(text.splitlines(keepends=True), start=1):
-        stripped = line.lstrip()
-        indent = line[: len(line) - len(stripped)]
-        if stripped.startswith("import homeassistant") or stripped.startswith(
-            "from homeassistant import "
-        ):
-            body = stripped.rstrip("\r\n")
-            report.problems.append(
-                f"{rel}:{number}: unsupported import form: {body}"
-            )
-            out.append(line)
-        elif stripped.startswith(f"from {rules.import_from}"):
-            rest = stripped[len(f"from {rules.import_from}") :]
-            out.append(f"{indent}from {rules.import_to}{rest}")
-        else:
-            out.append(line)
+        out.append(_rewrite_line(rel, number, line, rules, domain, report))
     return "".join(out)
 
 
@@ -81,8 +118,13 @@ def apply_rules(
     *,
     ha_version: str,
     domain: str,
+    source: dict | None = None,
 ) -> RewriteReport:
-    """Copy src to dst applying drop, stub, import, future and header rules."""
+    """Copy src to dst applying drop, stub, import, future and header rules.
+
+    A HACS source (``source["kind"] == "hacs"``) gets the HACS header instead.
+    """
+    is_hacs = source is not None and source.get("kind") == "hacs"
     src = Path(src)
     dst = Path(dst)
     # Create the target even when every file is dropped (manifest-only components).
@@ -118,7 +160,7 @@ def apply_rules(
                 report.stubbed.append(rel)
             else:
                 text = (base / filename).read_text(encoding="utf-8")
-                text = _rewrite_imports(rel, text, rules, report)
+                text = _rewrite_imports(rel, text, rules, domain, report)
             if rules.future_annotations:
                 try:
                     text = _insert_future(text)
@@ -127,9 +169,18 @@ def apply_rules(
                         f"{rel}:{exc.lineno}: syntax not supported by Python "
                         f"{sys.version_info.major}.{sys.version_info.minor}: {exc.msg}"
                     )
-            header = rules.header.format(
-                ha_version=ha_version, domain=domain, file=rel
-            )
+            if is_hacs:
+                header = rules.header_hacs.format(
+                    repo=source["repo"],
+                    commit=source["commit"],
+                    domain=domain,
+                    file=rel,
+                    license=source.get("license") or "none",
+                )
+            else:
+                header = rules.header.format(
+                    ha_version=ha_version, domain=domain, file=rel
+                )
             text = header + "\n" + text
             target.write_text(text, encoding="utf-8")
             report.files.append(rel)
