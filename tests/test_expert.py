@@ -368,3 +368,82 @@ def _raising_build(*args, **kwargs):
 def _broken_ha_json(root):
     (root / "ha.json").write_text("not json", encoding="utf-8")
     return {}
+
+
+HINT_CODE = '''
+from homeassistant.const import CONF_HOST
+
+async def async_setup_entry(hass, entry):
+    host = entry.data[CONF_HOST]
+    interval = entry.options.get("interval", 60)
+    return host, interval
+'''
+
+
+def test_expert_ok_report_has_devices_hint(tmp_path):
+    root = make_root(tmp_path / "root")
+    out = tmp_path / "out"
+    report = run_expert(
+        tmp_path,
+        root,
+        {"domain": "nina", "name": "Nina", "requirements": []},
+        out=out,
+        fetch=make_fetch({"domain": "nina", "name": "Nina", "requirements": []}, HINT_CODE),
+    )
+
+    assert report["status"] == "ok"
+    hint = report["devices_hint"]
+    assert [(k["key"], k["where"], k["required"]) for k in hint["keys"]] == [
+        ("host", "data", True),
+        ("interval", "options", False),
+    ]
+    assert hint["keys"][1]["default"] == 60
+    assert hint["warnings"] == []
+    assert json.loads((out / "devices_hint.json").read_text(encoding="utf-8")) == hint
+
+
+def test_expert_ok_without_keys_has_empty_hint(tmp_path):
+    root = make_root(tmp_path / "root")
+    out = tmp_path / "out"
+    report = run_expert(
+        tmp_path,
+        root,
+        {"domain": "nina", "name": "Nina", "requirements": []},
+        out=out,
+    )
+
+    assert report["status"] == "ok"
+    assert report["devices_hint"] == {"keys": [], "warnings": []}
+    assert json.loads((out / "devices_hint.json").read_text(encoding="utf-8")) == {"keys": [], "warnings": []}
+
+
+def test_expert_rejected_has_no_hint(tmp_path):
+    root = make_root(tmp_path / "root")
+    report = run_expert(
+        tmp_path,
+        root,
+        {"domain": "nina", "name": "Nina", "dependencies": ["mqtt"], "requirements": []},
+    )
+
+    assert report["status"] == "rejected"
+    assert report["devices_hint"] is None
+
+
+def test_expert_hint_scan_error_does_not_fail_build(tmp_path, monkeypatch):
+    root = make_root(tmp_path / "root")
+
+    def broken_scan(component_dir):
+        raise RuntimeError("scanner broke")
+
+    monkeypatch.setattr(expert, "scan_entry_keys", broken_scan)
+    out = tmp_path / "out"
+    report = run_expert(
+        tmp_path,
+        root,
+        {"domain": "nina", "name": "Nina", "requirements": []},
+        out=out,
+    )
+
+    assert report["status"] == "ok"
+    assert report["devices_hint"] == {"keys": [], "warnings": ["scan_failed"]}
+    assert json.loads((out / "devices_hint.json").read_text(encoding="utf-8")) == report["devices_hint"]

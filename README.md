@@ -53,6 +53,8 @@ Report reason codes:
 
 Every `failed` and `rejected` report carries a prefilled `issue_url`, except `CURATED` and `UNKNOWN_DOMAIN`. The draft holds the reason and detail, never device data.
 
+An `ok` report also carries `devices_hint`: the config entry keys the integration reads from its code (key, where, required, default, secret, label, description), plus warnings `dynamic_access` or `truncated`. The builder scans the unwritten component with `ast` only and never runs it. The same data is written as `devices_hint.json` next to `port.json`, for viewing only. The installer copies just `port.json` and the wheels. `devices_hint` is `null` for `failed` and `rejected` reports.
+
 The static smoke test needs the compatibility layer `energy_node_common` with its `paho-mqtt` dependency importable in the builder environment.
 
 ## Staying current
