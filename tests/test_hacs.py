@@ -266,3 +266,41 @@ def test_hacs_token_is_not_written_to_report(tmp_path):
     assert report["status"] == "ok"
     assert secret not in json.dumps(report)
     assert secret not in (tmp_path / "out" / "port.json").read_text(encoding="utf-8")
+
+
+def run_with_code(tmp_path, monkeypatch, code, files=()):
+    """Run a HACS build and return the report, the wheel requirements and the pip calls."""
+    seen = []
+
+    def build(rewritten, port, ha, layer, requirements, out_dir, version=None):
+        seen.extend(requirements)
+        return fake_build(rewritten, port, ha, layer, requirements, out_dir, version=version)
+
+    monkeypatch.setattr(expert, "build_port_wheel", build)
+    inner = make_fetch({"domain": DOMAIN, "name": "Nina", "requirements": []}, code=code)
+
+    def fetch(source, dest, domain=None, opener=None):
+        component, sha = inner(source, dest, domain=domain, opener=opener)
+        for name, text in files:
+            (component / name).write_text(text, encoding="utf-8")
+        return component, sha
+
+    runner = FakeRunner()
+    report = run_hacs(tmp_path, runner=runner, fetcher=fetch)
+    downloaded = [arg for call in runner.calls if "download" in call for arg in call]
+    return report, seen, downloaded
+
+
+def test_hacs_adds_undeclared_ha_package(tmp_path, monkeypatch):
+    report, wheel_reqs, downloaded = run_with_code(tmp_path, monkeypatch, "import async_timeout\n")
+    assert report["status"] == "ok"
+    assert wheel_reqs == ["async-timeout"]
+    assert "async-timeout" in downloaded
+
+
+def test_hacs_import_only_in_config_flow_adds_nothing(tmp_path, monkeypatch):
+    report, wheel_reqs, _ = run_with_code(
+        tmp_path, monkeypatch, "VALUE = 1\n", files=[("config_flow.py", "import voluptuous\n")]
+    )
+    assert report["status"] == "ok"
+    assert wheel_reqs == []

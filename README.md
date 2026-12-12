@@ -63,6 +63,8 @@ The static smoke test needs the compatibility layer `energy_node_common` with it
 
 The repository is untrusted. Its code is never imported or run on the machine that builds it. The static smoke test does not run for HACS ports. The real check runs later, sandboxed, on the node. pip only downloads finished wheels, and requirements must be plain names with an optional version. URLs, paths and options are rejected with `REQUIREMENTS`.
 
+Some integrations import a package that Home Assistant ships and therefore leave it out of `manifest.json`. For a fixed list of such import names (`ha_ports_builder/ha_packages.py`) the builder adds the package to the port, without a version pin. Unknown import names are never added.
+
 The report has the same shape as the expert report, plus a `source` object with the repository, commit, release, archive hash and license. `pretest` is always `skipped`. Exit code 0 means `ok`, 1 `failed`, 2 `rejected`.
 
 Report reason codes beyond the expert ones:
