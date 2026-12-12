@@ -76,7 +76,7 @@ Only layer failures (`REWRITE`, `MISSING_NAMES`, `NO_WHEEL`, `BUILD`) get an `is
 
 ## Staying current
 
-A scheduled workflow checks PyPI every day. When a new stable Home Assistant release appears, it opens a pull request that bumps `ha.json` and shows what changed in the ported components. If the ported components are identical to the pinned release, it only checks, keeps the pin and opens no pull request, so there is no release either.
+A scheduled workflow checks PyPI every day. When a new stable Home Assistant release appears, it opens a pull request that bumps `ha.json` and shows what changed in the ported components. Translations other than English and German do not count and are left out of the diff. The workflow also runs the builder tests and reports them in the pull request. If the ported components are identical to the pinned release, it only checks, keeps the pin and opens no pull request, so there is no release either.
 
 ## License
 

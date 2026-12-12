@@ -3,6 +3,8 @@ import io
 import json
 import zipfile
 
+import pytest
+
 from ha_ports_builder.bump import (
     bump,
     changed_components,
@@ -215,6 +217,42 @@ def test_changed_components_only_considers_listed_domains(tmp_path):
 
     assert changed_components(old_path, new_path, ["demo"]) == []
     assert changed_components(old_path, new_path, ["other", "demo"]) == ["other"]
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["translations/en.json", "translations/de.json", "strings.json", "a.py"],
+)
+def test_changed_components_detects_files_that_matter(tmp_path, name):
+    path = f"homeassistant/components/demo/{name}"
+    old_path, new_path = _write_wheels(tmp_path, {path: b"1\n"}, {path: b"2\n"})
+
+    assert changed_components(old_path, new_path, ["demo"]) == ["demo"]
+
+
+def test_changed_components_ignores_other_languages(tmp_path):
+    prefix = "homeassistant/components/demo/translations/"
+    old_path, new_path = _write_wheels(
+        tmp_path,
+        {f"{prefix}ja.json": b"1\n"},
+        {f"{prefix}ja.json": b"2\n", f"{prefix}ko.json": b"3\n"},
+    )
+
+    assert changed_components(old_path, new_path, ["demo"]) == []
+
+
+def test_component_diff_leaves_out_other_languages(tmp_path):
+    prefix = "homeassistant/components/demo/"
+    old_path, new_path = _write_wheels(
+        tmp_path,
+        {f"{prefix}a.py": b"x = 1\n", f"{prefix}translations/ja.json": b"old\n"},
+        {f"{prefix}a.py": b"x = 2\n", f"{prefix}translations/ja.json": b"new\n"},
+    )
+
+    text = component_diff(old_path, new_path, ["demo"])
+
+    assert "+x = 2" in text
+    assert "ja.json" not in text
 
 
 def _setup_bump_root(tmp_path, monkeypatch, old_files, new_files, ports=("demo",)):
