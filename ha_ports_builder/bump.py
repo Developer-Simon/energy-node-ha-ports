@@ -13,7 +13,7 @@ import re
 import sys
 import urllib.request
 import zipfile
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 from ha_ports_builder.config import ConfigError, load_ha
 from ha_ports_builder.fetch import (
@@ -27,6 +27,8 @@ from ha_ports_builder.fetch import (
 PYPI_ALL_URL = "https://pypi.org/pypi/homeassistant/json"
 STABLE_VERSION = re.compile(r"^\d+(\.\d+)*$")
 DIFF_LINE_LIMIT = 400
+# A change in any other translation is no reason for a new release.
+LANGUAGES = ("en", "de")
 
 
 def _key(version: str) -> tuple[int, ...]:
@@ -61,6 +63,11 @@ def bump(ha_json: Path, opener=_urlopen) -> str | None:
     return latest
 
 
+def _is_other_language(name: str) -> bool:
+    path = PurePosixPath(name)
+    return path.parent.name == "translations" and path.stem not in LANGUAGES
+
+
 def _component_files(wheel: Path, domain: str) -> dict[str, list[str]]:
     prefix = f"{COMPONENTS_PREFIX}{domain}/"
     files: dict[str, list[str]] = {}
@@ -68,8 +75,11 @@ def _component_files(wheel: Path, domain: str) -> dict[str, list[str]]:
         for info in zf.infolist():
             if info.is_dir() or not info.filename.startswith(prefix):
                 continue
+            name = info.filename[len(prefix):]
+            if _is_other_language(name):
+                continue
             text = zf.read(info).decode("utf-8", errors="replace")
-            files[info.filename[len(prefix):]] = text.splitlines()
+            files[name] = text.splitlines()
     return files
 
 

@@ -1,4 +1,5 @@
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -25,8 +26,9 @@ def test_real_config_files_load():
     assert "{ha_version}" in rules.header
 
     ha = load_ha(ROOT / "ha.json")
-    assert ha.version == "2026.12.0"
-    assert ha.sha256 == "e7ed81f2a9e6176b7258ba1866291a6577a9dc1ae44ce191d6be512fe2dc232c"
+    # The bot moves the pin, so only its shape is fixed here.
+    assert re.fullmatch(r"\d+(\.\d+)*", ha.version)
+    assert re.fullmatch(r"[0-9a-f]{64}", ha.sha256)
 
     layer = load_layer(ROOT / "layer.json")
     assert layer.repo == "https://github.com/Developer-Simon/energy-node"

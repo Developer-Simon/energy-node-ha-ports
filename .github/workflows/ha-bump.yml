@@ -49,7 +49,14 @@ jobs:
         run: |
           set -euo pipefail
           requirement="$(python -c 'from pathlib import Path; from ha_ports_builder.config import load_layer; print(load_layer(Path("layer.json")).requirement)')"
-          python -m pip install setuptools wheel "$requirement"
+          python -m pip install pytest jsonschema build setuptools wheel "$requirement"
+      - name: Run the builder tests
+        id: tests
+        if: steps.bump.outputs.skip == 'false'
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          python -m pytest -q 2>&1 | tee "$RUNNER_TEMP/tests.log"
       - name: Build the port wheels
         id: build
         if: steps.bump.outputs.skip == 'false'
@@ -83,6 +90,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.bump.outputs.version }}
+          TESTS: ${{ steps.tests.outcome }}
           BUILD: ${{ steps.build.outcome }}
           SMOKE: ${{ steps.smoke.outcome }}
         run: |
@@ -100,16 +108,17 @@ jobs:
           {
             echo "Pins Home Assistant $VERSION in ha.json."
             echo
+            echo "- Builder tests: $TESTS"
             echo "- Build: $BUILD"
             echo "- Smoke test: ${SMOKE:-skipped}"
             echo
-            if [ "$BUILD" != "success" ] || [ "$SMOKE" != "success" ]; then
-              echo "**This release breaks at least one port. Fix the ports before merging.**"
+            if [ "$TESTS" != "success" ] || [ "$BUILD" != "success" ] || [ "$SMOKE" != "success" ]; then
+              echo "**This release breaks the tests or at least one port. Fix that before merging.**"
               echo
-              echo "<details><summary>Build and smoke log (end)</summary>"
+              echo "<details><summary>Test, build and smoke log (end)</summary>"
               echo
               echo '```'
-              cat "$RUNNER_TEMP/build.log" "$RUNNER_TEMP/smoke.log" 2>/dev/null | tail -c 6000 || true
+              cat "$RUNNER_TEMP/tests.log" "$RUNNER_TEMP/build.log" "$RUNNER_TEMP/smoke.log" 2>/dev/null | tail -c 6000 || true
               echo '```'
               echo "</details>"
               echo
@@ -128,8 +137,8 @@ jobs:
           gh pr create --base main --head "$branch" --title "$title" --body-file "$body"
           # Pushes made with GITHUB_TOKEN start no workflows, workflow_dispatch does.
           gh workflow run ci.yml --ref "$branch"
-      - name: Fail when a port broke
-        if: steps.bump.outputs.skip == 'false' && (steps.build.outcome != 'success' || steps.smoke.outcome != 'success')
+      - name: Fail when the tests or a port broke
+        if: steps.bump.outputs.skip == 'false' && (steps.tests.outcome != 'success' || steps.build.outcome != 'success' || steps.smoke.outcome != 'success')
         run: |
-          echo "::error::Home Assistant ${{ steps.bump.outputs.version }} breaks at least one port, see the pull request."
+          echo "::error::Home Assistant ${{ steps.bump.outputs.version }} breaks the tests or at least one port, see the pull request."
           exit 1
