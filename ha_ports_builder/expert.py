@@ -37,6 +37,7 @@ from ha_ports_builder.config import (
 )
 from ha_ports_builder.deps import MissingWheel, download_wheels
 from ha_ports_builder.fetch import FetchError, _urlopen
+from ha_ports_builder.ha_packages import extra_requirements
 from ha_ports_builder.hints import apply_labels, load_strings, scan_entry_keys
 from ha_ports_builder.remote_zip import extract_component_remote, list_components
 from ha_ports_builder.rewrite import apply_rules
@@ -308,6 +309,10 @@ def stage_port(
             )
 
         requirements = list(manifest.get("requirements", []))
+        if source is not None:
+            # HACS ports only. They install into their own folder, so an added
+            # package cannot replace a system package.
+            requirements += extra_requirements(rewritten, requirements)
         title = str(manifest.get("name") or domain)
         description = dict(HACS_DESCRIPTION if source else DESCRIPTION)
         port = Port(

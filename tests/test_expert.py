@@ -448,3 +448,25 @@ def test_expert_hint_scan_error_does_not_fail_build(tmp_path, monkeypatch):
     assert report["status"] == "ok"
     assert report["devices_hint"] == {"keys": [], "warnings": ["scan_failed"]}
     assert json.loads((out / "devices_hint.json").read_text(encoding="utf-8")) == report["devices_hint"]
+
+
+def test_expert_adds_no_ha_package(tmp_path, monkeypatch):
+    seen = []
+
+    def build(rewritten, port, ha, layer, requirements, out_dir, version=None):
+        seen.extend(requirements)
+        return fake_build(rewritten, port, ha, layer, requirements, out_dir, version=version)
+
+    monkeypatch.setattr(expert, "build_port_wheel", build)
+    root = make_root(tmp_path / "root")
+    options = dict(
+        root=root,
+        arch="arm64",
+        out=tmp_path / "out",
+        pretest=False,
+        runner=FakeRunner(),
+        fetch=make_fetch({"domain": "nina", "name": "Nina", "requirements": []}, code="import async_timeout\n"),
+    )
+    report = expert.run("nina", **options)
+    assert report["status"] == "ok"
+    assert "async-timeout" not in seen
