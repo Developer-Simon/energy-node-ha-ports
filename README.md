@@ -15,6 +15,31 @@ This repository turns selected Home Assistant integrations into services for [en
 
 Each port is described by `ports/<domain>/port.json`. The layer version comes from `layer.json`.
 
+### Polling
+
+`service.json` can map the rates of the node to the requests of the integration. The block ends up unchanged in the manifest of the port.
+
+```json
+"poll_floor_s": 60,
+"polling": {
+  "interval":   {"default_s": 300, "targets": ["coordinator:LiveCoordinator"]},
+  "diagnostic": {"default_multiplier": 12, "targets": ["options:firmware_interval:min"]}
+}
+```
+
+`interval` follows `services.ha_<domain>.poll_interval_s` in the `config.json` of the node. `diagnostic` is optional and follows that value times `diagnostic_poll_multiplier`. The defaults are the start values on the node.
+
+| Target | Meaning |
+|---|---|
+| `coordinator:*` | every coordinator with an interval, not together with `diagnostic` |
+| `coordinator:<class>` | the coordinators of this class |
+| `options:<key>:<s\|min\|h>` | a key in the options of the config entry, in this unit |
+| `data:<key>:<s\|min\|h>` | a key in the data of the config entry, in this unit |
+
+The build fails when a default is below `poll_floor_s`, a target is unknown or used twice, or a class is not in the code. Without the block the integration keeps its own interval.
+
+Forecast.Solar polls every 30 minutes on its own when an API key is set. With the mapping it starts at 60 minutes for everyone. Set `poll_interval_s` to 1800 to get the old rate back.
+
 ```bash
 python3 -m venv .venv
 .venv/bin/pip install setuptools wheel pytest build
@@ -54,6 +79,14 @@ Report reason codes:
 Every `failed` and `rejected` report carries a prefilled `issue_url`, except `CURATED` and `UNKNOWN_DOMAIN`. The draft holds the reason and detail, never device data.
 
 An `ok` report also carries `devices_hint`: the config entry keys the integration reads from its code (key, where, required, default, secret, label, description), plus warnings `dynamic_access` or `truncated`. The builder scans the unwritten component with `ast` only and never runs it. The same data is written as `devices_hint.json` next to `port.json`, for viewing only. The installer copies just `port.json` and the wheels. `devices_hint` is `null` for `failed` and `rejected` reports.
+
+It also carries `polling_hint`, read from the code in the same way:
+
+- `coordinators`: name and `interval_s` of each polling coordinator, `null` when the interval is not a fixed value in the code
+- `keys`: config entry keys named `interval` or `*_interval`, with where and default
+- `suggestion`: one target each for `interval` and `diagnostic`, or `null`. A key target has no unit and no `default_s`, because the code does not tell the unit. The user has to choose it.
+
+The builder never writes the suggestion into `port.json`. `polling_hint` is `null` for `failed` and `rejected` reports and when the scan fails.
 
 The static smoke test needs the compatibility layer `energy_node_common` with its `paho-mqtt` dependency importable in the builder environment.
 

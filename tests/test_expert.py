@@ -470,3 +470,51 @@ def test_expert_adds_no_ha_package(tmp_path, monkeypatch):
     report = expert.run("nina", **options)
     assert report["status"] == "ok"
     assert "async-timeout" not in seen
+
+
+COORDINATOR_CODE = """
+from datetime import timedelta
+from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
+
+
+class LiveCoordinator(DataUpdateCoordinator[dict]):
+    def __init__(self, hass):
+        super().__init__(hass, None, name="x", update_interval=timedelta(minutes=5))
+"""
+
+
+def test_expert_ok_report_has_polling_hint(tmp_path):
+    root = make_root(tmp_path / "root")
+    manifest = {"domain": "nina", "name": "Nina", "requirements": []}
+    report = run_expert(tmp_path, root, manifest, fetch=make_fetch(manifest, COORDINATOR_CODE))
+
+    assert report["status"] == "ok"
+    assert report["polling_hint"] == {
+        "coordinators": [{"name": "LiveCoordinator", "interval_s": 300}],
+        "keys": [],
+        "suggestion": {
+            "interval": {"target": "coordinator:*", "default_s": 300},
+            "diagnostic": None,
+        },
+    }
+    # The mapping is the user's choice, the installer writes it into the manifest.
+    port_json = json.loads((tmp_path / "out" / "port.json").read_text(encoding="utf-8"))
+    assert "polling" not in port_json["manifest"]
+
+
+def test_expert_rejected_has_no_polling_hint(tmp_path):
+    root = make_root(tmp_path / "root")
+    report = run_expert(tmp_path, root, {"domain": "nina", "name": "Nina", "usb": []})
+    assert report["status"] == "rejected"
+    assert report["polling_hint"] is None
+
+
+def test_expert_polling_scan_error_does_not_fail_build(tmp_path, monkeypatch):
+    def broken(*args):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(expert, "polling_hint", broken)
+    root = make_root(tmp_path / "root")
+    report = run_expert(tmp_path, root, {"domain": "nina", "name": "Nina", "requirements": []})
+    assert report["status"] == "ok"
+    assert report["polling_hint"] is None
