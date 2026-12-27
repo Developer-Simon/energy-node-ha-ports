@@ -201,6 +201,7 @@ def _run(
             return _report("failed", found, reason="CONFIG", detail=str(exc))
 
         devices_hint = expert._devices_hint(component)
+        polling = expert._polling_hint(component)
         stage = work / "port"
         stage.mkdir()
         staged = expert.stage_port(
@@ -213,7 +214,10 @@ def _run(
         expert.publish(stage, out)
 
     (out / "devices_hint.json").write_text(json.dumps(devices_hint, indent=2) + "\n", encoding="utf-8")
-    return _report("ok", found, warnings=warnings, port_dir=str(out), devices_hint=devices_hint)
+    return _report(
+        "ok", found, warnings=warnings, port_dir=str(out), devices_hint=devices_hint,
+        polling_hint=polling,
+    )
 
 
 def run(

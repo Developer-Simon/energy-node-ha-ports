@@ -39,6 +39,7 @@ from ha_ports_builder.deps import MissingWheel, download_wheels
 from ha_ports_builder.fetch import FetchError, _urlopen
 from ha_ports_builder.ha_packages import extra_requirements
 from ha_ports_builder.hints import apply_labels, load_strings, scan_entry_keys
+from ha_ports_builder.polling_hint import polling_hint
 from ha_ports_builder.remote_zip import extract_component_remote, list_components
 from ha_ports_builder.rewrite import apply_rules
 from ha_ports_builder.service import energy_node_manifest
@@ -84,6 +85,7 @@ def make_report(
     issue: str | None = None,
     port_dir: str | None = None,
     devices_hint: dict | None = None,
+    polling_hint: dict | None = None,
 ) -> dict:
     """The report the installer reads, see the contract in the energy-node specification."""
     return {
@@ -97,6 +99,7 @@ def make_report(
         "issue_url": issue,
         "port_dir": port_dir,
         "devices_hint": devices_hint,
+        "polling_hint": polling_hint,
     }
 
 
@@ -150,6 +153,15 @@ def _devices_hint(component: Path) -> dict:
         return {"keys": [asdict(key) for key in keys], "warnings": warnings}
     except Exception:
         return {"keys": [], "warnings": ["scan_failed"]}
+
+
+def _polling_hint(component: Path) -> dict | None:
+    """Requests that can follow config.json. A scan error never fails the build."""
+    try:
+        keys, _ = scan_entry_keys(component)
+        return polling_hint(component, keys, POLL_FLOOR_S)
+    except Exception:
+        return None
 
 
 def _sha256(path: Path) -> str:
@@ -443,6 +455,7 @@ def _run(
             )
         warnings = _warnings(manifest)
         devices_hint = _devices_hint(component)
+        polling = _polling_hint(component)
 
         stage = work / "port"
         stage.mkdir()
@@ -468,7 +481,7 @@ def _run(
     (out / "devices_hint.json").write_text(json.dumps(devices_hint, indent=2) + "\n", encoding="utf-8")
     return make_report(
         "ok", domain, warnings=warnings, pretest=pretest_status, port_dir=str(out),
-        devices_hint=devices_hint,
+        devices_hint=devices_hint, polling_hint=polling,
     )
 
 

@@ -21,7 +21,7 @@ def energy_node_manifest(port: Port, *, expert: bool = False, hacs: bool = False
         ha_port["expert"] = True
     if hacs:
         ha_port["hacs"] = True
-    return {
+    manifest = {
         "service_id": f"ha_{domain}",
         "unit": f"energy-node-ha@{domain}.service",
         "bootstrap_step": "87",
@@ -31,3 +31,6 @@ def energy_node_manifest(port: Port, *, expert: bool = False, hacs: bool = False
         "poll_floor_s": port.service.poll_floor_s,
         "ha_port": ha_port,
     }
+    if port.service.polling is not None:
+        manifest["polling"] = port.service.polling
+    return manifest

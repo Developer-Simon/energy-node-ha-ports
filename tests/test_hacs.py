@@ -141,6 +141,7 @@ def test_hacs_ok_port_json_has_source(tmp_path):
     assert data["manifest"]["ha_port"]["description"]["en"] == "HACS, experimental, not signed"
     assert (out / f"energy_node_ha_{DOMAIN}-0.0.0+hacs.{COMMIT[:12]}-py3-none-any.whl").is_file()
     assert report["devices_hint"] is not None
+    assert report["polling_hint"]["suggestion"] == {"interval": None, "diagnostic": None}
     assert (out / "devices_hint.json").is_file()
 
 

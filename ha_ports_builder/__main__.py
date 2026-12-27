@@ -29,6 +29,8 @@ from ha_ports_builder.fetch import (
     read_requirements,
 )
 from ha_ports_builder.deps import ARCHES, DepWheel, MissingHash, MissingWheel, resolve
+from ha_ports_builder.polling import coordinator_names
+from ha_ports_builder.polling_hint import scan_coordinators
 from ha_ports_builder.rewrite import apply_rules
 from ha_ports_builder.service import energy_node_manifest
 from ha_ports_builder.sign import sign_file, verify_file
@@ -72,6 +74,15 @@ def _build_port(
             if report.problems:
                 errors.extend(f"{port.domain}: {problem}" for problem in report.problems)
                 return None
+            if port.service.polling is not None:
+                known = {c.name for c in scan_coordinators(component)}
+                missing = sorted(coordinator_names(port.service.polling) - known)
+                if missing:
+                    errors.append(
+                        f"{port.domain}: polling names coordinators that are not in the code: "
+                        + ", ".join(missing)
+                    )
+                    return None
             ha_requirements = read_requirements(component)
             arches: dict[str, list[DepWheel]] = {}
             try:

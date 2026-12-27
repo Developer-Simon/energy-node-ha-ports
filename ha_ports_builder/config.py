@@ -7,6 +7,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from ha_ports_builder.polling import validate_polling
+
 
 class ConfigError(Exception):
     """A configuration file is missing a field or holds an invalid value."""
@@ -50,6 +52,7 @@ class ServiceInfo:
     title: dict[str, str]
     description: dict[str, str]
     poll_floor_s: int
+    polling: dict | None = None
 
 
 @dataclass(frozen=True)
@@ -144,10 +147,18 @@ def _translated(data: dict[str, Any], path: Path, name: str) -> dict[str, str]:
 def load_service(path: Path) -> ServiceInfo:
     path = Path(path)
     data = _load_json(path)
+    poll_floor_s = _field(data, path, "poll_floor_s", int)
+    polling = None
+    if "polling" in data:
+        try:
+            polling = validate_polling(data["polling"], poll_floor_s)
+        except ValueError as exc:
+            raise ConfigError(f"{path}: {exc}") from exc
     return ServiceInfo(
         title=_translated(data, path, "title"),
         description=_translated(data, path, "description"),
-        poll_floor_s=_field(data, path, "poll_floor_s", int),
+        poll_floor_s=poll_floor_s,
+        polling=polling,
     )
 
 

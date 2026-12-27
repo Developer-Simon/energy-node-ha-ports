@@ -102,6 +102,25 @@ def test_cli_reports_rewrite_problems(tmp_path, capsys, no_network):
     assert not (out / "catalog.json").exists()
 
 
+def test_cli_rejects_polling_for_unknown_coordinator(tmp_path, capsys, no_network):
+    cache = tmp_path / "cache"
+    cache.mkdir()
+    wheel_bytes = make_wheel(cache / WHEEL_NAME, "VALUE = 1\n")
+    root = tmp_path / "root"
+    make_root(root, wheel_bytes)
+    service_path = root / "ports" / "demo" / "service.json"
+    service = json.loads(service_path.read_text(encoding="utf-8"))
+    service["polling"] = {"interval": {"default_s": 300, "targets": ["coordinator:Gone"]}}
+    service_path.write_text(json.dumps(service), encoding="utf-8")
+
+    code = main(
+        ["--root", str(root), "build", "demo", "--out", str(tmp_path / "out"), "--cache", str(cache)]
+    )
+
+    assert code == 1
+    assert "demo: polling names coordinators that are not in the code: Gone" in capsys.readouterr().err
+
+
 def test_cli_unknown_domain_exits_2(tmp_path, capsys, no_network):
     cache = tmp_path / "cache"
     cache.mkdir()
