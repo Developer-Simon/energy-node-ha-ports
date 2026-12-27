@@ -67,6 +67,7 @@ def test_energy_node_manifest_fields(domain):
         "required": [],
         "kind": "device",
         "poll_floor_s": port.service.poll_floor_s,
+        "polling": {"interval": {"default_s": 3600, "targets": ["coordinator:*"]}},
         "ha_port": {
             "domain": domain,
             "title": port.service.title,
@@ -101,3 +102,22 @@ def test_service_json_without_english_raises_config_error(tmp_path):
         load_port(port_dir / "port.json")
     assert "service.json" in str(excinfo.value)
     assert "en" in str(excinfo.value)
+
+
+def test_manifest_without_polling_has_no_polling_field(tmp_path):
+    port_dir = _copy_port(tmp_path, "nordpool")
+    service = json.loads((port_dir / "service.json").read_text(encoding="utf-8"))
+    del service["polling"]
+    (port_dir / "service.json").write_text(json.dumps(service), encoding="utf-8")
+    port = load_port(port_dir / "port.json")
+    assert port.service.polling is None
+    assert "polling" not in energy_node_manifest(port)
+
+
+def test_polling_below_the_floor_raises_config_error(tmp_path):
+    port_dir = _copy_port(tmp_path, "nordpool")
+    service = json.loads((port_dir / "service.json").read_text(encoding="utf-8"))
+    service["polling"]["interval"]["default_s"] = 899
+    (port_dir / "service.json").write_text(json.dumps(service), encoding="utf-8")
+    with pytest.raises(ConfigError, match="service.json.*default_s.*900"):
+        load_port(port_dir / "port.json")
